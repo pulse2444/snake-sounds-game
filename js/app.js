@@ -26,7 +26,7 @@ import { MagneticWandGame } from './wand-game.js';
 
 const STORAGE_KEY = 'sammy-snake-sounds-v1';
 
-const DEFAULT_EQUIPPED = { hat: 'none', eyewear: 'none', outfit: 'none' };
+const DEFAULT_EQUIPPED = { hat: 'none', eyewear: 'none', outfit: 'none', flair: 'none' };
 
 const DEFAULT_STATE = {
   totalCoins: 0,
@@ -84,6 +84,8 @@ function getActiveCharacter() {
   return getCharacterById(appState.selectedCharacter);
 }
 
+const SLOT_IDS = ACCESSORY_SLOTS.map((s) => s.id);
+
 function renderActiveSVG(mood = 'happy', overrides = {}) {
   const char = overrides.character ? getCharacterById(overrides.character) : getActiveCharacter();
   return renderCharacterSVG({
@@ -91,6 +93,7 @@ function renderActiveSVG(mood = 'happy', overrides = {}) {
     hat: overrides.hat ?? appState.equipped.hat,
     eyewear: overrides.eyewear ?? appState.equipped.eyewear,
     outfit: overrides.outfit ?? appState.equipped.outfit,
+    flair: overrides.flair ?? appState.equipped.flair,
     mood,
     className: overrides.className || 'sammy-svg',
   });
@@ -99,7 +102,8 @@ function renderActiveSVG(mood = 'happy', overrides = {}) {
 // Runtime session state
 let currentView = 'home'; // 'home' | 'practice' | 'wand'
 let activeDeckId = 'initial';
-let activeStudioTab = 'hat'; // 'hat' | 'eyewear' | 'outfit'
+let activeStudioTab = 'hat'; // 'hat' | 'eyewear' | 'outfit' | 'flair'
+let activeStudioFilter = 'all'; // 'all' | 'unlocked' | 'locked'
 let roundWords = [];      // array of word objects
 let roundCoins = [];      // array of earned counts matching roundWords
 let wordIndex = 0;
@@ -177,7 +181,7 @@ function applyCharacterTheme(charObj = getActiveCharacter()) {
 
 function formatEquippedSummary() {
   const names = [];
-  for (const slot of ['hat', 'eyewear', 'outfit']) {
+  for (const slot of SLOT_IDS) {
     const id = appState.equipped[slot];
     if (id && id !== 'none') {
       const item = getAccessoryById(slot, id);
@@ -185,6 +189,13 @@ function formatEquippedSummary() {
     }
   }
   return names.length > 0 ? `Wearing: ${names.join(' • ')}` : 'Ready to dress up!';
+}
+
+function formatUnlockNamesList(items) {
+  const names = items.map((item) => item.name);
+  if (names.length <= 1) return names[0] || '';
+  if (names.length === 2) return `${names[0]} & ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
 }
 
 function selectCharacter(charId) {
@@ -255,11 +266,12 @@ function updateUnlockIndicators() {
       hint.classList.remove('hidden');
     } else {
       const next = getNextUnlock(appState.totalCoins);
+      const totalUnlockables = getAllUnlockableItems().length;
       if (next) {
         hint.textContent = `${next.remaining} to next`;
         hint.classList.remove('hidden');
       } else {
-        hint.textContent = 'All 21!';
+        hint.textContent = `All ${totalUnlockables}!`;
         hint.classList.remove('hidden');
       }
     }
@@ -330,6 +342,7 @@ function renderBuddyPickerStrip() {
           hat: appState.equipped.hat,
           eyewear: appState.equipped.eyewear,
           outfit: appState.equipped.outfit,
+          flair: appState.equipped.flair,
           mood: 'happy',
           className: 'sammy-svg',
         })}
@@ -579,13 +592,16 @@ function launchWandReward() {
         const banner = $('wand-unlock-banner');
         if (newlyUnlocked.length > 0) {
           soundFX.playUnlock?.();
+          const titleText = newlyUnlocked.length === 1
+            ? `New Treasure Unlocked: ${newlyUnlocked[0].name}!`
+            : `${newlyUnlocked.length} New Treasures Unlocked! ${formatUnlockNamesList(newlyUnlocked)}`;
           const chips = newlyUnlocked.map((item) => {
             const slotMeta = ACCESSORY_SLOTS.find((s) => s.id === item.slot);
             const slotLabel = slotMeta ? slotMeta.label : item.slot;
             return `<span class="unlock-chip">★ ${item.name} <small>(${slotLabel})</small></span>`;
           }).join('');
           banner.innerHTML = `
-            <div class="unlock-banner-title">${newlyUnlocked.length === 1 ? 'New Treasure Unlocked!' : `${newlyUnlocked.length} New Treasures Unlocked!`}</div>
+            <div class="unlock-banner-title">${titleText}</div>
             <div class="unlock-chip-list">${chips}</div>
           `;
           banner.classList.remove('hidden');
@@ -984,12 +1000,17 @@ function renderDressUpStudio() {
   $('studio-buddy-title').textContent = char.title;
   $('studio-buddy-tagline').textContent = char.tagline;
 
-  // Next Unlock Progress Bar
+  // Next Unlock Progress Bar & Overall Progress Pill
   const next = getNextUnlock(appState.totalCoins);
   const progressLabel = $('unlock-progress-label');
   const progressMeta = $('unlock-progress-meta');
   const progressFill = $('unlock-progress-fill');
   const totalUnlockables = getAllUnlockableItems().length;
+  const totalUnlockedCount = getUnlockedCount(appState.totalCoins);
+  const progressPill = $('studio-progress-pill');
+  if (progressPill) {
+    progressPill.textContent = `${totalUnlockedCount} / ${totalUnlockables} Treasures`;
+  }
   if (!next) {
     progressLabel.textContent = `All ${totalUnlockables} treasures unlocked!`;
     progressMeta.textContent = `${totalUnlockables}/${totalUnlockables}`;
@@ -1000,7 +1021,7 @@ function renderDressUpStudio() {
     progressFill.style.width = `${next.progressPct}%`;
   }
 
-  // 3 Category Tabs with X/Y unlocked counters (excluding 'none')
+  // 4 Category Tabs with X/Y unlocked counters (excluding 'none')
   const tabsEl = $('studio-tabs');
   tabsEl.innerHTML = ACCESSORY_SLOTS.map((slot) => {
     const list = (ACCESSORIES[slot.id] || []).filter((item) => item.id !== 'none');
@@ -1022,9 +1043,53 @@ function renderDressUpStudio() {
     });
   });
 
-  // Tile grid: preview each item directly on the active buddy with the other 2 slots preserved
-  const items = ACCESSORIES[activeStudioTab] || [];
-  $('hats-grid').innerHTML = items.map((item) => {
+  // Filter Row (All / Unlocked / Locked)
+  const filtersEl = $('studio-filters');
+  if (filtersEl) {
+    filtersEl.querySelectorAll('.studio-filter-btn').forEach((btn) => {
+      const isAct = btn.dataset.filter === activeStudioFilter;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-pressed', String(isAct));
+    });
+  }
+
+  // Tile grid: preview each item directly on the active buddy with the other 3 slots preserved
+  const allItems = ACCESSORIES[activeStudioTab] || [];
+  const noneItem = allItems.find((item) => item.id === 'none');
+  const realItems = allItems.filter((item) => item.id !== 'none');
+  const unlockedReal = realItems.filter((item) => appState.totalCoins >= item.cost);
+  const lockedReal = realItems.filter((item) => appState.totalCoins < item.cost);
+
+  let itemsToRender = [];
+  if (activeStudioFilter === 'unlocked') {
+    itemsToRender = unlockedReal.length > 0 && noneItem ? [noneItem, ...unlockedReal] : unlockedReal;
+  } else if (activeStudioFilter === 'locked') {
+    itemsToRender = lockedReal;
+  } else {
+    itemsToRender = allItems;
+  }
+
+  const filterCountEl = $('studio-filter-count');
+  if (filterCountEl) {
+    if (activeStudioFilter === 'unlocked') {
+      filterCountEl.textContent = `${unlockedReal.length} unlocked`;
+    } else if (activeStudioFilter === 'locked') {
+      filterCountEl.textContent = `${lockedReal.length} locked`;
+    } else {
+      filterCountEl.textContent = `${realItems.length} treasures`;
+    }
+  }
+
+  const gridEl = $('hats-grid');
+  if (itemsToRender.length === 0) {
+    const emptyMsg = activeStudioFilter === 'unlocked'
+      ? 'No unlocked treasures here yet — practice words to earn shiny coins!'
+      : 'Every treasure in this category is unlocked! Great job!';
+    gridEl.innerHTML = `<div class="studio-empty-state">${emptyMsg}</div>`;
+    return;
+  }
+
+  gridEl.innerHTML = itemsToRender.map((item) => {
     const unlocked = appState.totalCoins >= item.cost;
     const equipped = appState.equipped[activeStudioTab] === item.id;
     const previewOverrides = { [activeStudioTab]: item.id };
@@ -1042,7 +1107,7 @@ function renderDressUpStudio() {
     `;
   }).join('');
 
-  $('hats-grid').querySelectorAll('.hat-tile:not(.locked)').forEach((btn) => {
+  gridEl.querySelectorAll('.hat-tile:not(.locked)').forEach((btn) => {
     btn.addEventListener('click', () => {
       const slot = btn.dataset.slot;
       const itemId = btn.dataset.item;
@@ -1059,7 +1124,7 @@ function renderDressUpStudio() {
 
 function surpriseMixOutfit() {
   const next = { ...DEFAULT_EQUIPPED };
-  for (const slot of ['hat', 'eyewear', 'outfit']) {
+  for (const slot of SLOT_IDS) {
     const unlockedReal = (ACCESSORIES[slot] || []).filter(
       (item) => item.id !== 'none' && appState.totalCoins >= item.cost
     );
@@ -1076,8 +1141,9 @@ function surpriseMixOutfit() {
   updateHomeHeroCopy();
   renderBuddyPickerStrip();
   renderDressUpStudio();
-  const hasAny = next.hat !== 'none' || next.eyewear !== 'none' || next.outfit !== 'none';
-  showToast(hasAny ? 'Ta-da! Surprise outfit!' : 'Earn 10 coins to unlock your first treasure!');
+  const hasAny = SLOT_IDS.some((slot) => next[slot] !== 'none');
+  const firstCost = getAllUnlockableItems()[0]?.cost ?? 5;
+  showToast(hasAny ? 'Ta-da! Surprise outfit!' : `Earn ${firstCost} coins to unlock your first treasure!`);
 }
 
 function takeOffAllOutfit() {
@@ -1149,6 +1215,13 @@ function bindEvents() {
   });
   $('btn-surprise-mix').addEventListener('click', surpriseMixOutfit);
   $('btn-take-off-all').addEventListener('click', takeOffAllOutfit);
+  $('studio-filters')?.querySelectorAll('.studio-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeStudioFilter = btn.dataset.filter || 'all';
+      soundFX.playButton();
+      renderDressUpStudio();
+    });
+  });
 
   $('btn-wand-hats').addEventListener('click', () => {
     soundFX.playButton();
@@ -1271,6 +1344,7 @@ function bindEvents() {
     appState.equipped = { ...DEFAULT_EQUIPPED };
     appState.seenUnlockCount = 0;
     appState.wordMastery = {};
+    activeStudioFilter = 'all';
     saveState();
     renderHome();
     if (!$('modal-hats').classList.contains('hidden')) {

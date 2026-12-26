@@ -1,4 +1,14 @@
-// Multi-character cast, 3-slot dress-up catalog, unlock helpers, and SVG renderer
+// Multi-character cast, 4-slot dress-up catalog (100 unlockables), unlock helpers, and SVG renderer
+
+import { HAT_ITEMS, renderHatSVG } from './accessories/hats.js';
+import { EYEWEAR_ITEMS, renderEyewearSVG } from './accessories/eyewear.js';
+import {
+  OUTFIT_ITEMS,
+  HIDES_DRAGON_WINGS,
+  renderOutfitBackSVG,
+  renderOutfitFrontSVG,
+} from './accessories/outfits.js';
+import { FLAIR_ITEMS, renderFlairBackSVG, renderFlairFrontSVG } from './accessories/flair.js';
 
 export const CHARACTERS = [
   {
@@ -163,39 +173,14 @@ export const ACCESSORY_SLOTS = [
   { id: 'hat', label: 'Hats' },
   { id: 'eyewear', label: 'Glasses & Masks' },
   { id: 'outfit', label: 'Outfits & Gear' },
+  { id: 'flair', label: 'Magic & Pets' },
 ];
 
 export const ACCESSORIES = {
-  hat: [
-    { id: 'none', slot: 'hat', name: 'No Hat', cost: 0, desc: 'Natural look!' },
-    { id: 'party', slot: 'hat', name: 'Party Hat', cost: 15, desc: 'Time to celebrate!' },
-    { id: 'propeller', slot: 'hat', name: 'Propeller Cap', cost: 25, desc: 'Spinning fun!' },
-    { id: 'crown', slot: 'hat', name: 'Royal Crown', cost: 45, desc: 'King of Snake Sounds!' },
-    { id: 'pirate', slot: 'hat', name: 'Pirate Hat', cost: 60, desc: 'Ahoy, treasure!' },
-    { id: 'chef', slot: 'hat', name: 'Master Chef Hat', cost: 75, desc: 'Cooking crisp words!' },
-    { id: 'astronaut', slot: 'hat', name: 'Space Helmet', cost: 95, desc: 'Out of this world!' },
-    { id: 'wizard', slot: 'hat', name: 'Wizard Hat', cost: 120, desc: 'Magical S spells!' },
-    { id: 'knight', slot: 'hat', name: 'Dragon Knight Helm', cost: 165, desc: 'Brave sound hero!' },
-  ],
-  eyewear: [
-    { id: 'none', slot: 'eyewear', name: 'No Glasses', cost: 0, desc: 'Bright eyes!' },
-    { id: 'sunglasses', slot: 'eyewear', name: 'Cool Shades', cost: 30, desc: 'Sssss-super cool!' },
-    { id: 'starShades', slot: 'eyewear', name: 'Star Shades', cost: 50, desc: 'Pop-star sparkle!' },
-    { id: 'heroMask', slot: 'eyewear', name: 'Super Mask', cost: 70, desc: 'Ready to save the day!' },
-    { id: 'snorkel', slot: 'eyewear', name: 'Explorer Goggles', cost: 105, desc: 'Splashy adventure!' },
-    { id: 'cyberVisor', slot: 'eyewear', name: 'Laser Visor', cost: 145, desc: 'Future superstar!' },
-  ],
-  outfit: [
-    { id: 'none', slot: 'outfit', name: 'No Outfit', cost: 0, desc: 'Comfy and cozy!' },
-    { id: 'bowtie', slot: 'outfit', name: 'Polka Bowtie', cost: 10, desc: 'So fancy!' },
-    { id: 'scarf', slot: 'outfit', name: 'Rainbow Scarf', cost: 20, desc: 'Warm and bright!' },
-    { id: 'bandana', slot: 'outfit', name: 'Adventure Bandana', cost: 35, desc: 'Trail ready!' },
-    { id: 'medal', slot: 'outfit', name: 'Gold Star Medal', cost: 55, desc: 'Champion prize!' },
-    { id: 'cape', slot: 'outfit', name: 'Super Hero Cape', cost: 85, desc: 'Ultimate S Hero!' },
-    { id: 'wings', slot: 'outfit', name: 'Rainbow Wings', cost: 110, desc: 'Soar sky high!' },
-    { id: 'jetpack', slot: 'outfit', name: 'Rocket Jetpack', cost: 150, desc: 'Blast off!' },
-    { id: 'royalRobe', slot: 'outfit', name: 'Royal King Robe', cost: 200, desc: 'Ultimate treasure!' },
-  ],
+  hat: HAT_ITEMS,
+  eyewear: EYEWEAR_ITEMS,
+  outfit: OUTFIT_ITEMS,
+  flair: FLAIR_ITEMS,
 };
 
 export const HATS = ACCESSORIES.hat;
@@ -215,6 +200,7 @@ export function getAllUnlockableItems() {
     ...ACCESSORIES.hat,
     ...ACCESSORIES.eyewear,
     ...ACCESSORIES.outfit,
+    ...ACCESSORIES.flair,
   ]
     .filter((item) => item.id !== 'none')
     .sort((a, b) => a.cost - b.cost);
@@ -253,12 +239,13 @@ export function migrateEquippedFromLegacy(parsedState) {
     ? src.selectedCharacter
     : 'sammy';
 
-  const equipped = { hat: 'none', eyewear: 'none', outfit: 'none' };
+  const equipped = { hat: 'none', eyewear: 'none', outfit: 'none', flair: 'none' };
 
   if (src.equipped && typeof src.equipped === 'object') {
     if (isValidAccessory('hat', src.equipped.hat)) equipped.hat = src.equipped.hat;
     if (isValidAccessory('eyewear', src.equipped.eyewear)) equipped.eyewear = src.equipped.eyewear;
     if (isValidAccessory('outfit', src.equipped.outfit)) equipped.outfit = src.equipped.outfit;
+    if (isValidAccessory('flair', src.equipped.flair)) equipped.flair = src.equipped.flair;
   } else if (typeof src.equippedHat === 'string') {
     const legacy = src.equippedHat;
     if (legacy === 'sunglasses') {
@@ -282,6 +269,7 @@ export function renderCharacterSVG({
   hat = 'none',
   eyewear = 'none',
   outfit = 'none',
+  flair = 'none',
   mood = 'happy',
   className = 'sammy-svg',
 } = {}) {
@@ -289,35 +277,38 @@ export function renderCharacterSVG({
   const resolvedHat = getAccessoryById('hat', hat).id;
   const resolvedEyewear = getAccessoryById('eyewear', eyewear).id;
   const resolvedOutfit = getAccessoryById('outfit', outfit).id;
+  const resolvedFlair = getAccessoryById('flair', flair).id;
   const uid = `ch${++_charUid}`;
   const a = char.anchors;
 
-  const backOutfitRaw = getBackOutfitMarkup(resolvedOutfit, uid);
+  const flairBack = renderFlairBackSVG(resolvedFlair, uid) || '';
+
+  const backOutfitRaw = renderOutfitBackSVG(resolvedOutfit, uid);
   const backOutfit = backOutfitRaw
     ? `<g transform="translate(${a.body.x}, ${a.body.y}) scale(${a.body.scale})">${backOutfitRaw}</g>`
     : '';
 
-  const frontOutfitRaw = getFrontOutfitMarkup(resolvedOutfit, uid);
+  const frontOutfitRaw = renderOutfitFrontSVG(resolvedOutfit, uid);
   const frontOutfit = frontOutfitRaw
     ? `<g transform="translate(${a.neck.x}, ${a.neck.y}) scale(${a.neck.scale})">${frontOutfitRaw}</g>`
     : '';
 
-  const eyewearRaw = getEyewearMarkup(resolvedEyewear, uid);
+  const eyewearRaw = renderEyewearSVG(resolvedEyewear, uid);
   const eyewearMarkup = eyewearRaw
     ? `<g transform="translate(${a.eyes.x}, ${a.eyes.y}) scale(${a.eyes.scale})">${eyewearRaw}</g>`
     : '';
 
-  const hatMarkup = resolvedHat === 'astronaut'
-    ? getAstronautHelmetMarkup(a.helmet, uid)
-    : (() => {
-        const raw = getHatMarkup(resolvedHat, uid);
-        return raw
-          ? `<g transform="translate(${a.hat.x}, ${a.hat.y}) scale(${a.hat.scale})">${raw}</g>`
-          : '';
-      })();
+  const hatRaw = renderHatSVG(resolvedHat, uid, a.helmet);
+  const hatMarkup = !hatRaw
+    ? ''
+    : resolvedHat === 'astronaut'
+      ? hatRaw
+      : `<g transform="translate(${a.hat.x}, ${a.hat.y}) scale(${a.hat.scale})">${hatRaw}</g>`;
+
+  const flairFront = renderFlairFrontSVG(resolvedFlair, uid) || '';
 
   const defs = getCharacterDefs(char.id, uid);
-  const bodyMarkup = getCharacterBodyMarkup(char.id, uid, resolvedOutfit);
+  const bodyMarkup = getCharacterBodyMarkup(char.id, uid, HIDES_DRAGON_WINGS.has(resolvedOutfit));
   const headMarkup = getCharacterHeadMarkup(char.id, uid, mood, resolvedHat);
 
   return `
@@ -329,7 +320,10 @@ export function renderCharacterSVG({
       <!-- Soft ground shadow -->
       <ellipse cx="102" cy="202" rx="64" ry="12" fill="rgba(15, 23, 42, 0.12)"/>
 
-      <!-- Back outfit layer (cape, wings, jetpack, royalRobe) -->
+      <!-- Back flair layer (auras, arches, balloons, sidekicks behind body) -->
+      ${flairBack}
+
+      <!-- Back outfit layer (capes, wings, jetpacks, robes) -->
       ${backOutfit}
 
       <!-- Character body -->
@@ -344,6 +338,9 @@ export function renderCharacterSVG({
         ${eyewearMarkup}
         ${hatMarkup}
       </g>
+
+      <!-- Front flair layer (floating magic, sidekick pets, foreground charms) -->
+      ${flairFront}
 
       <!-- Cheer sparkles (visible during cheer & celebrate moods) -->
       <g class="sammy-sparkles">
@@ -692,7 +689,7 @@ function getMouthMarkup(mood, stroke, variant = 'sammy') {
 
 // ==================== CHARACTER BODIES ====================
 
-function getCharacterBodyMarkup(id, uid, outfit) {
+function getCharacterBodyMarkup(id, uid, hideDragonWings = false) {
   switch (id) {
     case 'sunny':
       return `
@@ -726,8 +723,8 @@ function getCharacterBodyMarkup(id, uid, outfit) {
       `;
 
     case 'sparky': {
-      // Hide tiny default wings only when big rainbow wings outfit is equipped
-      const tinyWings = outfit === 'wings'
+      // Hide tiny default wings when any big wing outfit is equipped
+      const tinyWings = hideDragonWings
         ? ''
         : `
           <path d="M74 128 Q42 104 34 128 Q44 134 50 144 Q62 138 72 148 Z"
@@ -1003,368 +1000,5 @@ function getCharacterHeadMarkup(id, uid, mood, resolvedHat) {
         <circle cx="93" cy="77" r="2.2" fill="#065f46"/>
         <circle cx="105" cy="77" r="2.2" fill="#065f46"/>
       `;
-  }
-}
-
-// ==================== BACK OUTFITS (anchors.body) ====================
-
-function getBackOutfitMarkup(outfit, uid) {
-  switch (outfit) {
-    case 'cape':
-      return `
-        <g>
-          <path d="M-46 -4 Q-72 34 -80 78 Q-36 62 -10 78 Q12 66 42 78 Q66 64 78 78 Q72 34 46 -4 Z"
-            fill="#ef4444" stroke="#991b1b" stroke-width="3.2" stroke-linejoin="round"/>
-          <path d="M-40 4 Q-54 34 -64 66" stroke="#fca5a5" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.55"/>
-          <path d="M40 4 Q54 34 64 66" stroke="#fca5a5" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.45"/>
-          <path d="M-58 48 L-54 40 L-50 48 L-42 50 L-48 56 L-46 64 L-54 60 L-62 64 L-60 56 L-66 50 Z" fill="#fde047" opacity="0.88"/>
-        </g>
-      `;
-
-    case 'wings':
-      return `
-        <g>
-          <!-- Left rainbow wing -->
-          <path d="M-24 10 C-78 -36 -96 4 -78 26 C-92 34 -82 54 -62 50 C-70 66 -46 74 -24 52 Z"
-            fill="#fde047" stroke="#b45309" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M-26 16 C-68 -18 -78 10 -66 24 C-74 30 -66 44 -50 40 C-54 50 -38 56 -26 42 Z"
-            fill="#38bdf8" opacity="0.9"/>
-          <path d="M-28 22 C-54 0 -60 18 -50 28 C-54 34 -44 42 -32 36 Z"
-            fill="#f472b6" opacity="0.9"/>
-          <!-- Right rainbow wing -->
-          <path d="M24 10 C78 -36 96 4 78 26 C92 34 82 54 62 50 C70 66 46 74 24 52 Z"
-            fill="#fde047" stroke="#b45309" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M26 16 C68 -18 78 10 66 24 C74 30 66 44 50 40 C54 50 38 56 26 42 Z"
-            fill="#38bdf8" opacity="0.9"/>
-          <path d="M28 22 C54 0 60 18 50 28 C54 34 44 42 32 36 Z"
-            fill="#f472b6" opacity="0.9"/>
-        </g>
-      `;
-
-    case 'jetpack':
-      return `
-        <g>
-          <!-- Left rocket pod -->
-          <rect x="-56" y="-8" width="22" height="50" rx="10" fill="#cbd5e1" stroke="#334155" stroke-width="3"/>
-          <path d="M-56 36 L-64 46 L-54 44 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M-52 2 L-38 2" stroke="#f97316" stroke-width="4" stroke-linecap="round"/>
-          <path d="M-52 42 L-45 64 L-38 42 Z" fill="#f97316"/>
-          <path d="M-49 42 L-45 55 L-41 42 Z" fill="#fde047"/>
-          <!-- Right rocket pod -->
-          <rect x="34" y="-8" width="22" height="50" rx="10" fill="#cbd5e1" stroke="#334155" stroke-width="3"/>
-          <path d="M56 36 L64 46 L54 44 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M38 2 L52 2" stroke="#f97316" stroke-width="4" stroke-linecap="round"/>
-          <path d="M38 42 L45 64 L52 42 Z" fill="#f97316"/>
-          <path d="M41 42 L45 55 L49 42 Z" fill="#fde047"/>
-        </g>
-      `;
-
-    case 'royalRobe':
-      return `
-        <g>
-          <!-- Velvet crimson royal mantle -->
-          <path d="M-46 -4 Q-78 30 -86 80 Q-42 66 0 82 Q42 66 86 80 Q78 30 46 -4 Z"
-            fill="url(#${uid}-robe)" stroke="#7f1d1d" stroke-width="3.5" stroke-linejoin="round"/>
-          <!-- Plush white ermine trim along edges -->
-          <path d="M-48 -2 Q-76 30 -83 78" stroke="#f8fafc" stroke-width="9" stroke-linecap="round" fill="none"/>
-          <path d="M48 -2 Q76 30 83 78" stroke="#f8fafc" stroke-width="9" stroke-linecap="round" fill="none"/>
-          <circle cx="-62" cy="24" r="2" fill="#0f172a"/>
-          <circle cx="-72" cy="48" r="2" fill="#0f172a"/>
-          <circle cx="-78" cy="68" r="2" fill="#0f172a"/>
-          <circle cx="62" cy="24" r="2" fill="#0f172a"/>
-          <circle cx="72" cy="48" r="2" fill="#0f172a"/>
-          <circle cx="78" cy="68" r="2" fill="#0f172a"/>
-          <!-- Golden trim line -->
-          <path d="M-40 6 Q-62 34 -70 72 M40 6 Q62 34 70 72" stroke="#fbbf24" stroke-width="2.2" fill="none" opacity="0.7"/>
-        </g>
-      `;
-
-    default:
-      return '';
-  }
-}
-
-// ==================== FRONT OUTFITS / NECKWEAR (anchors.neck) ====================
-
-function getFrontOutfitMarkup(outfit, uid) {
-  switch (outfit) {
-    case 'bowtie':
-      return `
-        <g>
-          <polygon points="0,0 -22,-11 -22,11" fill="#f43f5e" stroke="#9f1239" stroke-width="2.8" stroke-linejoin="round"/>
-          <polygon points="0,0 22,-11 22,11" fill="#f43f5e" stroke="#9f1239" stroke-width="2.8" stroke-linejoin="round"/>
-          <circle cx="-13" cy="-3" r="2.2" fill="#fef08a"/>
-          <circle cx="-14" cy="4" r="2" fill="#fef08a"/>
-          <circle cx="13" cy="-3" r="2.2" fill="#fef08a"/>
-          <circle cx="14" cy="4" r="2" fill="#fef08a"/>
-          <rect x="-6.5" y="-6.5" width="13" height="13" rx="4.5" fill="#fbbf24" stroke="#b45309" stroke-width="2.4"/>
-        </g>
-      `;
-
-    case 'scarf':
-      return `
-        <g>
-          <!-- Fluttering rainbow scarf tail -->
-          <path d="M10 4 L22 36 L6 40 L-2 8 Z" fill="#38bdf8" stroke="#0369a1" stroke-width="2.5" stroke-linejoin="round"/>
-          <path d="M5 17 L16 15 M8 27 L19 25" stroke="#fde047" stroke-width="4" stroke-linecap="round"/>
-          <path d="M10 38 L10 44 M15 37 L16 43 M20 35 L21 41" stroke="#f43f5e" stroke-width="2.4" stroke-linecap="round"/>
-          <!-- Main wrapped scarf -->
-          <path d="M-34 -4 Q0 12 34 -4 L32 10 Q0 24 -32 10 Z" fill="#ef4444" stroke="#991b1b" stroke-width="2.8" stroke-linejoin="round"/>
-          <path d="M-24 2 Q0 12 24 2" stroke="#fde047" stroke-width="4" stroke-linecap="round" fill="none"/>
-          <path d="M-18 8 Q0 15 18 8" stroke="#34d399" stroke-width="3.5" stroke-linecap="round" fill="none"/>
-        </g>
-      `;
-
-    case 'bandana':
-      return `
-        <g>
-          <!-- Cute side collar knot -->
-          <path d="M-34 -4 Q0 10 34 -4 L0 26 Z" fill="#f97316" stroke="#9a3412" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M-20 4 L0 16 L20 4" stroke="#fde047" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-dasharray="4 3.5"/>
-          <circle cx="0" cy="10" r="3" fill="#ffffff" opacity="0.85"/>
-        </g>
-      `;
-
-    case 'medal':
-      return `
-        <g>
-          <!-- Royal ribbon -->
-          <path d="M-24 -6 L-4 18 L4 18 L24 -6" fill="none" stroke="#2563eb" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M-24 -6 L-4 18 L4 18 L24 -6" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <!-- Gleaming scalloped gold medal -->
-          <circle cx="0" cy="24" r="12" fill="url(#${uid}-gold)" stroke="#b45309" stroke-width="2.6"/>
-          <path d="M0 16 L2.3 21 L7.6 21.6 L3.6 25.2 L4.7 30.5 L0 27.8 L-4.7 30.5 L-3.6 25.2 L-7.6 21.6 L-2.3 21 Z" fill="#fffbeb" stroke="#b45309" stroke-width="1.2" stroke-linejoin="round"/>
-        </g>
-      `;
-
-    case 'cape':
-      return `
-        <g>
-          <!-- Hero cape collar & golden clasp -->
-          <path d="M-24 -4 Q0 6 24 -4" stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round" fill="none"/>
-          <circle cx="-23" cy="-3" r="5.5" fill="url(#${uid}-gold)" stroke="#b45309" stroke-width="2"/>
-          <circle cx="23" cy="-3" r="5.5" fill="url(#${uid}-gold)" stroke="#b45309" stroke-width="2"/>
-        </g>
-      `;
-
-    case 'royalRobe':
-      return `
-        <g>
-          <!-- Plush white ermine collar -->
-          <path d="M-34 -6 Q-18 14 0 12 Q18 14 34 -6 Q38 8 24 14 Q0 22 -24 14 Q-38 8 -34 -6 Z"
-            fill="#f8fafc" stroke="#94a3b8" stroke-width="2.4" stroke-linejoin="round"/>
-          <circle cx="-18" cy="8" r="1.8" fill="#0f172a"/>
-          <circle cx="18" cy="8" r="1.8" fill="#0f172a"/>
-          <circle cx="0" cy="12" r="5.5" fill="#e11d48" stroke="#fbbf24" stroke-width="2.6"/>
-        </g>
-      `;
-
-    default:
-      return '';
-  }
-}
-
-// ==================== EYEWEAR (anchors.eyes) ====================
-
-function getEyewearMarkup(eyewear, uid) {
-  switch (eyewear) {
-    case 'sunglasses':
-      return `
-        <g>
-          <rect x="-34" y="-10" width="30" height="20" rx="7" fill="#0f172a" stroke="#fbbf24" stroke-width="3"/>
-          <rect x="4" y="-10" width="30" height="20" rx="7" fill="#0f172a" stroke="#fbbf24" stroke-width="3"/>
-          <path d="M-4 -2 L4 -2" stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round"/>
-          <path d="M-28 -5 L-20 -5 L-25 4" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" opacity="0.85"/>
-          <path d="M10 -5 L18 -5 L13 4" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" opacity="0.85"/>
-        </g>
-      `;
-
-    case 'starShades':
-      return `
-        <g>
-          <path d="M-4 -1 L4 -1" stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round"/>
-          <!-- Left star lens -->
-          <polygon points="-19,-18 -14,-7 -2,-6 -11,2 -8,14 -19,8 -30,14 -27,2 -36,-6 -24,-7"
-            fill="#ec4899" stroke="#fde047" stroke-width="2.6" stroke-linejoin="round"/>
-          <path d="M-24 -3 L-18 -5 L-21 3" stroke="#fbcfe8" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
-          <!-- Right star lens -->
-          <polygon points="19,-18 24,-7 36,-6 27,2 30,14 19,8 8,14 11,2 2,-6 14,-7"
-            fill="#ec4899" stroke="#fde047" stroke-width="2.6" stroke-linejoin="round"/>
-          <path d="M14 -3 L20 -5 L17 3" stroke="#fbcfe8" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
-        </g>
-      `;
-
-    case 'heroMask':
-      return `
-        <g>
-          <path d="M-44 -14 Q-22 -4 0 -10 Q22 -4 44 -14 L38 11 Q20 14 6 6 Q0 2 -6 6 Q-20 14 -38 11 Z"
-            fill="#ef4444" stroke="#fbbf24" stroke-width="2.8" stroke-linejoin="round"/>
-          <ellipse cx="-17" cy="0" rx="10" ry="7.5" fill="#ffffff" stroke="#991b1b" stroke-width="2"/>
-          <ellipse cx="17" cy="0" rx="10" ry="7.5" fill="#ffffff" stroke="#991b1b" stroke-width="2"/>
-          <circle cx="-15" cy="0" r="3.6" fill="#0f172a"/>
-          <circle cx="19" cy="0" r="3.6" fill="#0f172a"/>
-          <circle cx="-13.5" cy="-1.5" r="1.4" fill="#ffffff"/>
-          <circle cx="20.5" cy="-1.5" r="1.4" fill="#ffffff"/>
-        </g>
-      `;
-
-    case 'snorkel':
-      return `
-        <g>
-          <!-- Strap -->
-          <path d="M-44 0 L-36 0 M36 0 L44 0" stroke="#facc15" stroke-width="5" stroke-linecap="round"/>
-          <!-- Snorkel tube rising on the right -->
-          <path d="M36 16 Q48 16 48 -4 L48 -24" stroke="#f97316" stroke-width="6.5" stroke-linecap="round" fill="none"/>
-          <rect x="43" y="-29" width="10" height="8" rx="3" fill="#fde047" stroke="#c2410c" stroke-width="2"/>
-          <!-- Goggles frame -->
-          <rect x="-36" y="-13" width="72" height="26" rx="12" fill="rgba(56,189,248,0.28)" stroke="#0284c7" stroke-width="4.5"/>
-          <path d="M-26 -7 L-14 -7 L-20 5" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.8"/>
-          <path d="M12 -7 L24 -7 L18 5" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" opacity="0.8"/>
-          <!-- Nose notch -->
-          <path d="M-6 13 Q0 6 6 13" stroke="#0284c7" stroke-width="3.5" fill="none" stroke-linecap="round"/>
-        </g>
-      `;
-
-    case 'cyberVisor':
-      return `
-        <g>
-          <path d="M-38 -10 Q0 -15 38 -10 L35 9 Q0 14 -35 9 Z"
-            fill="url(#${uid}-visor)" stroke="#0f172a" stroke-width="3.2" stroke-linejoin="round" opacity="0.92"/>
-          <path d="M-28 -2 L28 -2" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" opacity="0.78"/>
-          <rect x="-42" y="-7" width="7" height="14" rx="3" fill="#334155" stroke="#22d3ee" stroke-width="1.8"/>
-          <rect x="35" y="-7" width="7" height="14" rx="3" fill="#334155" stroke="#22d3ee" stroke-width="1.8"/>
-          <circle cx="-18" cy="3" r="2.2" fill="#ffffff" opacity="0.85"/>
-          <circle cx="18" cy="3" r="2.2" fill="#ffffff" opacity="0.85"/>
-        </g>
-      `;
-
-    default:
-      return '';
-  }
-}
-
-// ==================== HATS (anchors.hat & anchors.helmet) ====================
-
-function getAstronautHelmetMarkup(helmet, uid) {
-  const s = helmet.r / 50;
-  return `
-    <g transform="translate(${helmet.x}, ${helmet.y}) scale(${s})">
-      <!-- Glass bubble helmet -->
-      <circle cx="0" cy="-2" r="50" fill="rgba(186,230,253,0.22)" stroke="#e2e8f0" stroke-width="5"/>
-      <circle cx="0" cy="-2" r="47" fill="none" stroke="#94a3b8" stroke-width="1.6"/>
-      <path d="M-36 -26 Q-24 -42 0 -44" stroke="#ffffff" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.72"/>
-      <!-- Little side helmet comm antenna -->
-      <line x1="48" y1="-8" x2="56" y2="-24" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="56" cy="-26" r="4" fill="#ef4444" stroke="#f8fafc" stroke-width="1.5"/>
-      <!-- Padded neck ring -->
-      <rect x="-35" y="34" width="70" height="10" rx="5" fill="#e2e8f0" stroke="#64748b" stroke-width="2.5"/>
-      <circle cx="-18" cy="39" r="2.2" fill="#38bdf8"/>
-      <circle cx="18" cy="39" r="2.2" fill="#38bdf8"/>
-    </g>
-  `;
-}
-
-function getHatMarkup(hat, uid) {
-  switch (hat) {
-    case 'party':
-      return `
-        <g transform="rotate(-8)">
-          <polygon points="0,-34 -22,6 22,6" fill="#f43f5e" stroke="#9f1239" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M-14,-8 L14,-8 M-8,-19 L8,-19" stroke="#fde047" stroke-width="3.5" stroke-linecap="round"/>
-          <circle cx="0" cy="-36" r="7" fill="#fbbf24" stroke="#b45309" stroke-width="2.5"/>
-        </g>
-      `;
-
-    case 'propeller':
-      return `
-        <g>
-          <!-- Cap brim -->
-          <path d="M-30,4 Q0,12 30,4" fill="#2563eb" stroke="#1e3a8a" stroke-width="3" stroke-linecap="round"/>
-          <!-- Rainbow dome panels -->
-          <path d="M-28,4 A28,24 0 0 1 28,4 Z" fill="#ef4444" stroke="#1e3a8a" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M-10,4 A10,24 0 0 1 10,4 Z" fill="#fde047"/>
-          <path d="M10,4 Q20,-12 28,4 Z" fill="#22c55e"/>
-          <!-- Propeller post & blades -->
-          <rect x="-2.5" y="-26" width="5" height="9" rx="2" fill="#fbbf24" stroke="#b45309" stroke-width="1.8"/>
-          <ellipse cx="-14" cy="-26" rx="13" ry="3.8" fill="#38bdf8" stroke="#0369a1" stroke-width="2"/>
-          <ellipse cx="14" cy="-26" rx="13" ry="3.8" fill="#38bdf8" stroke="#0369a1" stroke-width="2"/>
-          <circle cx="0" cy="-26" r="4" fill="#f43f5e" stroke="#9f1239" stroke-width="1.8"/>
-        </g>
-      `;
-
-    case 'crown':
-      return `
-        <g>
-          <polygon points="-28,6 -32,-18 -14,-4 0,-26 14,-4 32,-18 28,6" fill="url(#${uid}-gold)" stroke="#b45309" stroke-width="3" stroke-linejoin="round"/>
-          <circle cx="-32" cy="-20" r="3" fill="#fef08a" stroke="#b45309" stroke-width="1.5"/>
-          <circle cx="0" cy="-28" r="3.6" fill="#fef08a" stroke="#b45309" stroke-width="1.5"/>
-          <circle cx="32" cy="-20" r="3" fill="#fef08a" stroke="#b45309" stroke-width="1.5"/>
-          <circle cx="0" cy="-2" r="4" fill="#f43f5e"/>
-          <circle cx="-15" cy="-1" r="3.2" fill="#0ea5e9"/>
-          <circle cx="15" cy="-1" r="3.2" fill="#10b981"/>
-        </g>
-      `;
-
-    case 'pirate':
-      return `
-        <g>
-          <!-- Jaunty red feather -->
-          <path d="M28,-8 Q44,-28 36,-38 Q22,-24 22,-4 Z" fill="#ef4444" stroke="#991b1b" stroke-width="2.2" stroke-linejoin="round"/>
-          <!-- Tricorne hat -->
-          <path d="M-40,6 Q-12,-28 0,-20 Q12,-28 40,6 Q0,16 -40,6 Z" fill="#1e293b" stroke="#0f172a" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M-34,4 Q0,12 34,4" stroke="#fbbf24" stroke-width="3" fill="none"/>
-          <circle cx="0" cy="-7" r="6" fill="#f8fafc"/>
-          <path d="M-6,-2 L6,-12 M6,-2 L-6,-12" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round"/>
-        </g>
-      `;
-
-    case 'chef':
-      return `
-        <g>
-          <!-- Puffy white chef toque -->
-          <circle cx="-18" cy="-18" r="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="3"/>
-          <circle cx="0" cy="-25" r="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="3"/>
-          <circle cx="18" cy="-18" r="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="3"/>
-          <rect x="-24" y="-12" width="48" height="19" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="2.8"/>
-          <!-- Clean pleated lines & cheerful red band -->
-          <path d="M-10 -22 L-10 -12 M0 -26 L0 -12 M10 -22 L10 -12" stroke="#e2e8f0" stroke-width="2.5" stroke-linecap="round"/>
-          <rect x="-24" y="-1" width="48" height="6" rx="2.5" fill="#ef4444" stroke="#b91c1c" stroke-width="1.6"/>
-        </g>
-      `;
-
-    case 'wizard':
-      return `
-        <g>
-          <ellipse cx="0" cy="4" rx="44" ry="10" fill="#5b21b6" stroke="#3b0764" stroke-width="3"/>
-          <path d="M-26,4 Q-6,-26 8,-44 Q14,-28 26,4 Z" fill="#7c3aed" stroke="#3b0764" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M-2,-24 L0,-20 L4,-20 L1,-17 L2,-13 L-2,-15 L-5,-13 L-4,-17 L-7,-20 L-3,-20 Z" fill="#fde047"/>
-          <circle cx="11" cy="-7" r="2.8" fill="#fde047"/>
-          <circle cx="-11" cy="-5" r="2.2" fill="#38bdf8"/>
-          <!-- Tiny crescent moon -->
-          <path d="M-12,-14 A4.5,4.5 0 1 0 -7,-8 A3.4,3.4 0 1 1 -12,-14 Z" fill="#fef08a"/>
-        </g>
-      `;
-
-    case 'knight':
-      return `
-        <g>
-          <!-- Sweeping red/orange dragon plume -->
-          <path d="M0,-24 Q-16,-48 16,-46 Q30,-42 36,-22 Q18,-30 8,-18 Z" fill="#ef4444" stroke="#991b1b" stroke-width="2.6" stroke-linejoin="round"/>
-          <path d="M6,-34 Q18,-38 28,-28" stroke="#fbbf24" stroke-width="3" stroke-linecap="round" fill="none"/>
-          <!-- Gleaming steel dragon-knight helm -->
-          <path d="M-34,6 Q-34,-28 0,-28 Q34,-28 34,6 Z" fill="#cbd5e1" stroke="#334155" stroke-width="3.2" stroke-linejoin="round"/>
-          <!-- Golden brow guard & nose crest -->
-          <path d="M-36,4 Q0,11 36,4 L34,-2 Q0,4 -34,-2 Z" fill="url(#${uid}-gold)" stroke="#b45309" stroke-width="2.2" stroke-linejoin="round"/>
-          <rect x="-4.5" y="-26" width="9" height="30" rx="3" fill="url(#${uid}-gold)" stroke="#b45309" stroke-width="2"/>
-          <!-- Cute side helm ear-wings -->
-          <polygon points="-33,-4 -43,-12 -33,-16" fill="#94a3b8" stroke="#334155" stroke-width="2" stroke-linejoin="round"/>
-          <polygon points="33,-4 43,-12 33,-16" fill="#94a3b8" stroke="#334155" stroke-width="2" stroke-linejoin="round"/>
-          <circle cx="-18" cy="-8" r="2.2" fill="#475569"/>
-          <circle cx="18" cy="-8" r="2.2" fill="#475569"/>
-        </g>
-      `;
-
-    default:
-      return '';
   }
 }

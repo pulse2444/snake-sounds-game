@@ -251,7 +251,10 @@
         <button class="modal-close" data-close-modal="modal-hats" type="button" aria-label="Close">×</button>
         <div class="studio-header">
           <h2 id="hats-title">Buddy Dress-Up Studio</h2>
-          <p class="modal-lead">You have <strong id="hats-coin-count">0</strong> shiny coins collected!</p>
+          <div class="studio-header-meta">
+            <p class="modal-lead">You have <strong id="hats-coin-count">0</strong> shiny coins collected!</p>
+            <span id="studio-progress-pill" class="studio-progress-pill">0 / 100 Treasures</span>
+          </div>
         </div>
 
         <!-- Quick Buddy Selector Pills -->
@@ -290,6 +293,16 @@
 
         <!-- Slot Tabs -->
         <div id="studio-tabs" class="studio-tabs" role="tablist" aria-label="Accessory categories"></div>
+
+        <!-- Filter Row -->
+        <div id="studio-filters" class="studio-filters" role="group" aria-label="Filter treasures">
+          <div class="studio-filter-pills">
+            <button type="button" class="studio-filter-btn active" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="studio-filter-btn" data-filter="unlocked" aria-pressed="false">Unlocked</button>
+            <button type="button" class="studio-filter-btn" data-filter="locked" aria-pressed="false">Locked</button>
+          </div>
+          <span id="studio-filter-count" class="studio-filter-count"></span>
+        </div>
 
         <!-- Accessory Tile Grid -->
         <div id="hats-grid" class="hats-grid studio-grid"></div>

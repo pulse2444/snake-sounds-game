@@ -22,6 +22,7 @@ import {
   renderCharacterSVG,
 } from '../js/characters.js';
 import { renderSammySVG } from '../js/sammy.js';
+import { HIDES_DRAGON_WINGS } from '../js/accessories/outfits.js';
 import {
   DECKS,
   WORDS,
@@ -115,33 +116,41 @@ test('character catalog & accessory matrix invariants', () => {
   }
   assert.equal(getCharacterById('nonexistent').id, 'sammy');
 
-  assert.equal(ACCESSORY_SLOTS.length, 3);
-  assert.equal(ACCESSORIES.hat.length, 9);
-  assert.equal(ACCESSORIES.eyewear.length, 6);
-  assert.equal(ACCESSORIES.outfit.length, 9);
+  assert.equal(ACCESSORY_SLOTS.length, 4);
+  assert.deepEqual(ACCESSORY_SLOTS.map((s) => s.id), ['hat', 'eyewear', 'outfit', 'flair']);
+  assert.equal(ACCESSORIES.hat.length, 29);
+  assert.equal(ACCESSORIES.eyewear.length, 21);
+  assert.equal(ACCESSORIES.outfit.length, 29);
+  assert.equal(ACCESSORIES.flair.length, 25);
   assert.strictEqual(HATS, ACCESSORIES.hat);
   assert.equal(getAccessoryById('hat', 'missing').id, 'none');
   assert.equal(getAccessoryById('eyewear', 'missing').id, 'none');
   assert.equal(getAccessoryById('outfit', 'missing').id, 'none');
+  assert.equal(getAccessoryById('flair', 'missing').id, 'none');
 
   const unlockables = getAllUnlockableItems();
-  assert.equal(unlockables.length, 21);
-  for (let i = 1; i < unlockables.length; i++) {
-    assert.ok(unlockables[i].cost >= unlockables[i - 1].cost, 'unlockables must be sorted ascending by cost');
-  }
+  assert.equal(unlockables.length, 100);
+  const expectedCosts = Array.from({ length: 100 }, (_, i) => (i + 1) * 5);
+  assert.deepEqual(
+    unlockables.map((item) => item.cost),
+    expectedCosts,
+    'unlockables must have exact unique costs [5, 10, 15, ..., 500]',
+  );
+  assert.equal(new Set(unlockables.map((i) => `${i.slot}:${i.id}`)).size, 100);
 });
 
-test('all 6 characters × 5 moods × all 21 unlockables (+ none defaults) render valid unique SVG', () => {
+test('all 6 characters × 5 moods × all 100 unlockables (+ none defaults) render valid unique SVG', () => {
   const moods = ['happy', 'listen', 'cheer', 'celebrate', 'nudge'];
   const unlockables = getAllUnlockableItems();
   const seenGradIds = new Set();
 
   const configs = [
-    { hat: 'none', eyewear: 'none', outfit: 'none' },
+    { hat: 'none', eyewear: 'none', outfit: 'none', flair: 'none' },
     ...unlockables.map((item) => ({
       hat: item.slot === 'hat' ? item.id : 'none',
       eyewear: item.slot === 'eyewear' ? item.id : 'none',
       outfit: item.slot === 'outfit' ? item.id : 'none',
+      flair: item.slot === 'flair' ? item.id : 'none',
     })),
   ];
 
@@ -162,15 +171,22 @@ test('all 6 characters × 5 moods × all 21 unlockables (+ none defaults) render
 
         // Every gradient/clip id defined in consecutive renders must be globally unique
         const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+        const localIds = new Set(ids);
         assert.ok(ids.length > 0, `Expected at least one unique gradient/element ID for ${char.id}`);
+        assert.equal(ids.length, localIds.size, `Duplicate SVG id within single render for ${char.id}/${mood}/${JSON.stringify(cfg)}`);
         for (const id of ids) {
           assert.ok(!seenGradIds.has(id), `Duplicate SVG id "${id}" across renders`);
           seenGradIds.add(id);
         }
+
+        // Every url(#...) reference must resolve to an id defined in the same SVG
+        for (const m of svg.matchAll(/url\(#([^)]+)\)/g)) {
+          assert.ok(localIds.has(m[1]), `Unresolved url(#${m[1]}) for ${char.id}/${mood}/${JSON.stringify(cfg)}`);
+        }
       }
     }
   }
-  assert.equal(renderCount, 6 * 5 * 22);
+  assert.equal(renderCount, 3030);
 
   // Verify legacy wrapper routes sunglasses and cape cleanly
   const wrapped = renderSammySVG({ hat: 'sunglasses', mood: 'cheer' });
@@ -179,40 +195,71 @@ test('all 6 characters × 5 moods × all 21 unlockables (+ none defaults) render
   assert.ok(wrappedCape.includes('viewBox="0 0 200 220"') && !wrappedCape.includes('NaN') && !wrappedCape.includes('undefined'));
 });
 
-test('migrateEquippedFromLegacy handles v1 legacy saves and v2 passthrough', () => {
+test('HIDES_DRAGON_WINGS hides Sparky default tiny wings across all 5 wing outfits', () => {
+  const expectedWings = ['wings', 'butterflyWings', 'dragonWings', 'angelWings', 'beeWings'];
+  assert.deepEqual([...HIDES_DRAGON_WINGS].sort(), [...expectedWings].sort());
+
+  // Sparky's tiny default wings use this distinctive wing silhouette path
+  const defaultWingMarker = 'Q42 104 34 128';
+  const defaultSparky = renderCharacterSVG({ character: 'sparky', outfit: 'none' });
+  assert.ok(defaultSparky.includes(defaultWingMarker), 'Sparky should show default tiny wings when outfit is none');
+
+  for (const nonWing of ['bowtie', 'cape', 'royalRobe']) {
+    const svg = renderCharacterSVG({ character: 'sparky', outfit: nonWing });
+    assert.ok(svg.includes(defaultWingMarker), `Sparky should keep default tiny wings with ${nonWing}`);
+  }
+
+  for (const wingId of expectedWings) {
+    const svg = renderCharacterSVG({ character: 'sparky', outfit: wingId });
+    assert.ok(!svg.includes(defaultWingMarker), `Sparky default tiny wings must be hidden when wearing ${wingId}`);
+    assert.ok(!svg.includes('undefined') && !svg.includes('NaN'));
+  }
+});
+
+test('migrateEquippedFromLegacy handles v1 legacy, v2 3-slot, and v3 4-slot saves plus unknown IDs', () => {
   assert.deepEqual(
     migrateEquippedFromLegacy({ equippedHat: 'none' }),
-    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'none' } },
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'none', flair: 'none' } },
   );
   assert.deepEqual(
     migrateEquippedFromLegacy({ equippedHat: 'crown' }),
-    { selectedCharacter: 'sammy', equipped: { hat: 'crown', eyewear: 'none', outfit: 'none' } },
+    { selectedCharacter: 'sammy', equipped: { hat: 'crown', eyewear: 'none', outfit: 'none', flair: 'none' } },
   );
   assert.deepEqual(
     migrateEquippedFromLegacy({ equippedHat: 'sunglasses' }),
-    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'sunglasses', outfit: 'none' } },
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'sunglasses', outfit: 'none', flair: 'none' } },
   );
   assert.deepEqual(
     migrateEquippedFromLegacy({ equippedHat: 'cape' }),
-    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'cape' } },
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'cape', flair: 'none' } },
   );
   assert.deepEqual(
     migrateEquippedFromLegacy({ equippedHat: 'not-a-real-item' }),
-    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'none' } },
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'none', flair: 'none' } },
   );
+  // v2 3-slot save
   assert.deepEqual(
     migrateEquippedFromLegacy({
       selectedCharacter: 'sparky',
       equipped: { hat: 'wizard', eyewear: 'starShades', outfit: 'jetpack' },
     }),
-    { selectedCharacter: 'sparky', equipped: { hat: 'wizard', eyewear: 'starShades', outfit: 'jetpack' } },
+    { selectedCharacter: 'sparky', equipped: { hat: 'wizard', eyewear: 'starShades', outfit: 'jetpack', flair: 'none' } },
   );
+  // v3 4-slot save
+  assert.deepEqual(
+    migrateEquippedFromLegacy({
+      selectedCharacter: 'socks',
+      equipped: { hat: 'solarCrown', eyewear: 'diamondShades', outfit: 'galaxyCape', flair: 'discoLights' },
+    }),
+    { selectedCharacter: 'socks', equipped: { hat: 'solarCrown', eyewear: 'diamondShades', outfit: 'galaxyCape', flair: 'discoLights' } },
+  );
+  // unknown buddy & unknown item IDs
   assert.deepEqual(
     migrateEquippedFromLegacy({
       selectedCharacter: 'unknown-buddy',
-      equipped: { hat: 'bad', eyewear: 'heroMask', outfit: 'bad' },
+      equipped: { hat: 'bad', eyewear: 'heroMask', outfit: 'bad', flair: 'unknownFlair' },
     }),
-    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'heroMask', outfit: 'none' } },
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'heroMask', outfit: 'none', flair: 'none' } },
   );
 });
 
@@ -221,16 +268,19 @@ test('unlock progression helpers and formatCharacterText', () => {
   assert.equal(WORDS.length, 27);
 
   const first = getNextUnlock(0);
-  assert.ok(first && first.item.cost === 10 && first.remaining === 10 && first.progressPct === 0);
+  assert.ok(first && first.item.id === 'baseballCap' && first.item.cost === 5 && first.remaining === 5 && first.progressPct === 0);
 
   const mid = getNextUnlock(12);
   assert.ok(mid && mid.item.cost === 15 && mid.remaining === 3 && mid.progressPct >= 0 && mid.progressPct <= 100);
 
-  assert.equal(getNextUnlock(200), null);
+  const nearEnd = getNextUnlock(497);
+  assert.ok(nearEnd && nearEnd.item.id === 'galaxyCape' && nearEnd.item.cost === 500 && nearEnd.remaining === 3);
+
   assert.equal(getNextUnlock(500), null);
+  assert.equal(getNextUnlock(999), null);
 
   const unlocked = getNewlyUnlockedItems(0, 30);
-  assert.deepEqual(unlocked.map((i) => i.id), ['bowtie', 'party', 'scarf', 'propeller', 'sunglasses']);
+  assert.deepEqual(unlocked.map((i) => i.id), ['baseballCap', 'bowtie', 'party', 'scarf', 'propeller', 'sunglasses']);
   assert.deepEqual(getNewlyUnlockedItems(30, 30), []);
 
   assert.ok(PRAISE_PHRASES.some((p) => p.includes('{name}')));
@@ -318,6 +368,10 @@ test('live server.mjs serves HTTP assets, /api/lan-info, and valid HTTPS X.509 c
       '/manifest.json',
       '/js/characters.js',
       '/js/app.js',
+      '/js/accessories/hats.js',
+      '/js/accessories/eyewear.js',
+      '/js/accessories/outfits.js',
+      '/js/accessories/flair.js',
       '/assets/cards/sun.png',
     ]) {
       const res = await httpGet(`http://127.0.0.1:${HTTP_PORT}${reqPath}`);

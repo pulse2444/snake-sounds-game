@@ -1,6 +1,6 @@
 # Sammy's Snake Sounds
 
-An offline-friendly, microphone-powered `/s/` ("snake sound") speech-therapy game built for a 5-year-old, featuring all 27 cleaned card illustrations (initial, medial, and final `/s/`), **6 switchable animal & robot buddies**, a **3-slot Dress-Up Studio** (21 unlockable treasures), a 5-colored-coins practice loop, and a physics-driven **Magnetic Wand** treasure-chest reward minigame.
+An offline-friendly, microphone-powered `/s/` ("snake sound") speech-therapy game built for a 5-year-old, featuring all 27 cleaned card illustrations (initial, medial, and final `/s/`), **6 switchable animal & robot buddies**, a **4-slot Dress-Up Studio** (100 unlockable treasures), a 5-colored-coins practice loop, and a physics-driven **Magnetic Wand** treasure-chest reward minigame.
 
 No `npm install`, Python, or ImageMagick is needed to run the app — all 27 cleaned PNGs are already committed in `assets/cards/`. You only need **Node.js**.
 
@@ -30,7 +30,7 @@ node server.mjs
 
 Then open **http://localhost:8765**.
 
-## 6 Buddies & 3-Slot Dress-Up Studio
+## 6 Buddies & 4-Slot Dress-Up Studio
 All 6 buddies are unlocked from the very start and react to your `/s/` sounds with animated moods (`happy`, `listen`, `cheer`, `celebrate`, `nudge`), plus themed **Bubble Meadow** warm-up emitters:
 - **Sammy** (Snake) — emerald & sunny yellow
 - **Sunny** (Dino) — teal with orange dorsal plates
@@ -39,12 +39,13 @@ All 6 buddies are unlocked from the very start and react to your `/s/` sounds wi
 - **Splash** (Shark) — ocean blue with white belly & smiling teeth
 - **Scoot** (Robot) — mint/silver with bouncing antenna & glowing visor
 
-Coins earned from practice unlock **21 treasures** (10 to 200 coins) across **3 mix-and-match slots**:
-- **Hats** (8 unlockables): Party Hat, Propeller Cap, Royal Crown, Pirate Hat, Master Chef Hat, Space Helmet, Wizard Hat, Dragon Knight Helm
-- **Glasses & Masks** (5 unlockables): Cool Shades, Star Shades, Super Mask, Explorer Goggles, Laser Visor
-- **Outfits & Gear** (8 unlockables): Polka Bowtie, Rainbow Scarf, Adventure Bandana, Gold Star Medal, Super Hero Cape, Rainbow Wings, Rocket Jetpack, Royal King Robe
+Coins earned from practice unlock **100 treasures** (**5 to 500 coins**, every 5 coins) across **4 mix-and-match slots**:
+- **Hats** (28 unlockables): Sporty Cap, Party Hat, Propeller Cap, Royal Crown, Pirate Hat, Cozy Pom Beanie, Master Chef Hat, Bunny Ears, Space Helmet, Cowboy Hat, Flower Crown, Wizard Hat, Firefighter Helmet, Safari Explorer Hat, Dragon Knight Helm, Unicorn Horn, Viking Helmet, Officer Cap, Magician Top Hat, Fiesta Sombrero, Smart Grad Cap, DJ Headphones, Starlight Tiara, Buzzy Bee Boppers, Ninja Headband, Dino Spike Cap, Martian Boopers, Solar Star Crown
+- **Glasses & Masks** (20 unlockables): Cool Shades, Star Shades, Super Mask, Heart Shades, Explorer Goggles, Smart Glasses, Laser Visor, Pixel Shades, 3D Movie Glasses, Butterfly Mask, Pilot Aviators, Fancy Monocle, Snow Goggles, Groovy Cat-Eye, Gear Goggles, Dreamy Sleep Mask, Silly Clown Glasses, Shadow Mask, Flame Shades, Diamond Shades
+- **Outfits & Gear** (28 unlockables): Polka Bowtie, Rainbow Scarf, Adventure Bandana, Gold Star Medal, Super Hero Cape, Rainbow Wings, Adventure Backpack, Rocket Jetpack, Island Flower Lei, Star Hero Vest, Royal King Robe, Rock Star Guitar, Monarch Wings, Sheriff Star Vest, Turbo Skateboard, Emerald Dragon Wings, Cozy Hoodie, Cloud Angel Wings, Pirate Treasure Sash, Starlight Wizard Cloak, Rescue Suspenders, Rainbow Bead Necklace, Rainbow Power Cape, Dragon Knight Shield, Space Life-Pack, Fancy Tuxedo, Buzzy Bee Wings, Cosmic Galaxy Cape
+- **Magic & Pets** (24 unlockables): Floating Balloon, Golden Sparkles, Buzzy Bee Pal, Baby Duckling, Sunny Rainbow Arc, Dancing Notes, Pink Heart Cloud, Twin Butterflies, Saturn Planet, Magic Bubbles, Firefly Glow, Winter Snowflakes, Lucky Clover, Pocket Rocket, Baby Chick Pal, Zap Aura, Hatching Dino Egg, Sunbeam Halo, Mini Parrot Pal, Shooting Star, Star Magic Wand, Champion Trophy, Moon & Stars, Party Disco Ball
 
-Use the **Dress-Up Studio** to preview items directly on your active buddy, track progress toward the next unlock, hit **Surprise Mix!**, or **Take Off All**. Previous v1 saves migrate automatically.
+Use the **Dress-Up Studio** to preview items directly on your active buddy, filter by **All / Unlocked / Locked**, track your overall **X / 100 Treasures** progress pill and next unlock bar, hit **Surprise Mix!**, or **Take Off All**. Multi-item unlocks in a single Magnetic Wand round celebrate every new treasure together. Previous v1 (`equippedHat`) and v2 (3-slot) saves migrate automatically to v3 (4-slot).
 
 ## Samsung Tablet & Phone Wi-Fi HTTPS Setup
 Browsers require a secure context (`HTTPS` or `localhost`) for microphone access. `server.mjs` automatically starts both:
@@ -89,7 +90,12 @@ git push
 - `index.html`, `styles.css` — UI shell, animations, and tablet/phone responsive layout
 - `manifest.json` — PWA manifest for Add-to-Home-Screen full-screen play
 - `js/app.js` — App state, mic event wiring, Wake Lock, persistence, Dress-Up Studio, and parent controls
-- `js/characters.js` — 6 buddies, 3-slot 21-item accessory catalog, v1 save migration, and layered SVG renderer
+- `js/characters.js` — 6 buddies, 4-slot 100-item accessory catalog, v1/v2 → v3 save migration, and layered SVG renderer
+- `js/accessories/` — Modular SVG accessory packs:
+  - `hats.js` — 28 unlockable hats (+ `none`)
+  - `eyewear.js` — 20 unlockable glasses & masks (+ `none`)
+  - `outfits.js` — 28 unlockable back/front outfits & gear (+ `none`, `HIDES_DRAGON_WINGS`)
+  - `flair.js` — 24 unlockable background magic effects & margin pets (+ `none`)
 - `js/audio-engine.js` — Short-window Web Audio DSP, whole-word classifier, device picker, mic calibration, sound FX, and TTS
 - `js/words.js` — 27 word definitions, phonetic `/s/` highlights, cues, and buddy-aware praise
 - `js/sammy.js` — Backwards-compatible wrapper around `renderCharacterSVG`
