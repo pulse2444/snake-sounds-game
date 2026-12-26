@@ -132,6 +132,17 @@ export class WarmupBubbleGame {
     this.completed = false;
     this.width = 640;
     this.height = 340;
+    this.character = null;
+
+    this._onResize = () => this.resize();
+    this._onPointerDown = (ev) => {
+      if (ev.button && ev.button !== 0) return;
+      this.triggerManualBlow();
+    };
+  }
+
+  setCharacter(charObj) {
+    this.character = charObj || null;
   }
 
   start() {
@@ -145,6 +156,10 @@ export class WarmupBubbleGame {
     this.smoothEnergy = 0;
     this.lastTs = performance.now();
     this.resize();
+    window.removeEventListener('resize', this._onResize);
+    window.addEventListener('resize', this._onResize);
+    this.canvas.removeEventListener('pointerdown', this._onPointerDown);
+    this.canvas.addEventListener('pointerdown', this._onPointerDown);
     this._loop(this.lastTs);
   }
 
@@ -154,6 +169,8 @@ export class WarmupBubbleGame {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    window.removeEventListener('resize', this._onResize);
+    this.canvas.removeEventListener('pointerdown', this._onPointerDown);
   }
 
   resize() {
@@ -322,32 +339,8 @@ export class WarmupBubbleGame {
       ctx.fill();
     }
 
-    // Cute mini snake head emitter on left
-    ctx.save();
-    ctx.translate(68, beamY);
-    ctx.fillStyle = '#10b981';
-    ctx.strokeStyle = '#065f46';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 38, 30, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Eye
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.arc(8, -10, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.arc(10, -10, 4, 0, Math.PI * 2);
-    ctx.fill();
-    // Smile + center blow circle
-    ctx.fillStyle = this.smoothEnergy > 0.45 ? '#38bdf8' : '#f43f5e';
-    ctx.beginPath();
-    ctx.arc(32, 2, 5 + this.smoothEnergy * 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // Cute mini buddy head emitter on left (themed to active character!)
+    this._drawCharacterEmitter(ctx, 68, beamY, ts);
 
     // Bubbles
     for (const b of this.bubbles) {
@@ -382,7 +375,7 @@ export class WarmupBubbleGame {
     ctx.globalAlpha = 1;
 
     // Gentle prompt in bottom right if idle
-    ctx.fillStyle = '#065f46';
+    ctx.fillStyle = this.character?.palette?.stroke || '#065f46';
     ctx.font = '800 14px ui-rounded, system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(
@@ -390,5 +383,304 @@ export class WarmupBubbleGame {
       w - 18,
       h - 16
     );
+  }
+
+  _drawCharacterEmitter(ctx, cx, cy, ts) {
+    const ch = this.character;
+    const id = ch?.id || 'sammy';
+    const pal = ch?.palette || {};
+    const blowR = 5 + this.smoothEnergy * 4;
+    const mouthColor = this.smoothEnergy > 0.45 ? '#38bdf8' : '#f43f5e';
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    if (id === 'sunny') {
+      // Sunny the Dino (teal + sunny orange dorsal plates)
+      const primary = pal.primary || '#14b8a6';
+      const secondary = pal.secondary || '#f97316';
+      const stroke = pal.stroke || '#0f766e';
+      // Dorsal plates along back of head
+      ctx.fillStyle = secondary;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      const plates = [
+        [-28, -16, -22, -32, -10, -22],
+        [-14, -24, -4, -42, 8, -26],
+        [4, -26, 16, -38, 22, -20],
+      ];
+      for (const [x1, y1, x2, y2, x3, y3] of plates) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x3, y3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Dino head
+      ctx.fillStyle = primary;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 38, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Belly/chin patch
+      ctx.fillStyle = pal.belly || '#fef3c7';
+      ctx.beginPath();
+      ctx.ellipse(10, 14, 20, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Eye
+      this._drawEmitterEye(ctx, 10, -9, stroke);
+      // Nostril
+      ctx.fillStyle = stroke;
+      ctx.beginPath();
+      ctx.arc(27, -4, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Mouth blow circle
+      ctx.fillStyle = mouthColor;
+      ctx.beginPath();
+      ctx.arc(33, 4, blowR, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'sparky') {
+      // Sparky the Dragon (sky blue + golden horns & wing fin)
+      const primary = pal.primary || '#38bdf8';
+      const secondary = pal.secondary || '#fbbf24';
+      const stroke = pal.stroke || '#0369a1';
+      // Golden wing behind head
+      ctx.fillStyle = secondary;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-26, 2);
+      ctx.quadraticCurveTo(-48, -26, -32, -34);
+      ctx.quadraticCurveTo(-18, -20, -14, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Cute golden horn
+      ctx.beginPath();
+      ctx.moveTo(-4, -24);
+      ctx.lineTo(-10, -44);
+      ctx.lineTo(10, -24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Head
+      ctx.fillStyle = primary;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 38, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Rosy cheek
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.5)';
+      ctx.beginPath();
+      ctx.ellipse(10, 8, 8, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      this._drawEmitterEye(ctx, 10, -9, stroke);
+      ctx.fillStyle = mouthColor;
+      ctx.beginPath();
+      ctx.arc(33, 3, blowR, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'socks') {
+      // Socks the Kitty (warm ginger/peach + white muzzle & whiskers)
+      const primary = pal.primary || '#fb923c';
+      const secondary = pal.secondary || '#ffffff';
+      const stroke = pal.stroke || '#c2410c';
+      // Pointy cat ears
+      ctx.fillStyle = primary;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.5;
+      for (const [ex1, ey1, tx, ty, ex2, ey2] of [
+        [-22, -16, -26, -40, -6, -26],
+        [-2, -26, 12, -40, 20, -18],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(ex1, ey1);
+        ctx.lineTo(tx, ty);
+        ctx.lineTo(ex2, ey2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Inner pink ear
+        ctx.fillStyle = '#fda4af';
+        ctx.beginPath();
+        ctx.moveTo((ex1 + tx) * 0.5, (ey1 + ty) * 0.5 + 3);
+        ctx.lineTo(tx * 0.85 + ((ex1 + ex2) * 0.5) * 0.15, ty + 8);
+        ctx.lineTo((ex2 + tx) * 0.5, (ey2 + ty) * 0.5 + 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = primary;
+      }
+      // Head
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 36, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // White muzzle patch
+      ctx.fillStyle = secondary;
+      ctx.beginPath();
+      ctx.ellipse(22, 6, 14, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Whiskers
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(14, 4);
+      ctx.lineTo(-4, 0);
+      ctx.moveTo(14, 9);
+      ctx.lineTo(-4, 12);
+      ctx.stroke();
+      this._drawEmitterEye(ctx, 8, -10, stroke);
+      // Blow mouth
+      ctx.fillStyle = mouthColor;
+      ctx.beginPath();
+      ctx.arc(32, 4, blowR, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'splash') {
+      // Splash the Shark (ocean blue + white belly + dorsal fin + teeth)
+      const primary = pal.primary || '#0284c7';
+      const belly = pal.belly || '#f8fafc';
+      const stroke = pal.stroke || '#0c4a6e';
+      // Dorsal fin
+      ctx.fillStyle = primary;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(-22, -20);
+      ctx.quadraticCurveTo(-18, -46, -2, -38);
+      ctx.quadraticCurveTo(-2, -26, 6, -24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Shark head
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 40, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // White lower belly/jaw
+      ctx.fillStyle = belly;
+      ctx.beginPath();
+      ctx.ellipse(6, 14, 28, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Gill marks
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.4;
+      for (const gx of [-18, -12]) {
+        ctx.beginPath();
+        ctx.arc(gx, 2, 7, -0.7, 0.7);
+        ctx.stroke();
+      }
+      this._drawEmitterEye(ctx, 10, -10, stroke);
+      // Cute tooth triangles
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(22, 6);
+      ctx.lineTo(26, 12);
+      ctx.lineTo(30, 6);
+      ctx.closePath();
+      ctx.fill();
+      // Blow mouth
+      ctx.fillStyle = mouthColor;
+      ctx.beginPath();
+      ctx.arc(34, 3, blowR, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'scoot') {
+      // Scoot the Robot (mint/silver + bouncing antenna & glowing visor)
+      const primary = pal.primary || '#34d399';
+      const secondary = pal.secondary || '#64748b';
+      const stroke = pal.stroke || '#334155';
+      const bob = Math.sin(ts * 0.008) * 2.5;
+      // Antenna stem + glowing bulb
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(-2, -26);
+      ctx.lineTo(-2, -40 + bob);
+      ctx.stroke();
+      ctx.fillStyle = this.smoothEnergy > 0.45 ? '#38bdf8' : '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(-2, -43 + bob, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Ear bolt
+      ctx.fillStyle = secondary;
+      ctx.beginPath();
+      ctx.arc(-30, 0, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Rounded square robot head
+      ctx.fillStyle = primary;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(-30, -26, 62, 52, 16);
+      ctx.fill();
+      ctx.stroke();
+      // Silver visor panel
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(-12, -16, 36, 18, 8);
+      ctx.fill();
+      // Glowing cyan eye
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(11, -7, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.arc(13, -9, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Speaker/blow port
+      ctx.fillStyle = this.smoothEnergy > 0.45 ? '#38bdf8' : '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(32, 6, blowR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Sammy the Snake (default)
+      const primary = pal.primary || '#10b981';
+      const stroke = pal.stroke || '#065f46';
+      ctx.fillStyle = primary;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 38, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Subtle yellow chin highlight
+      ctx.fillStyle = pal.belly || '#fef08a';
+      ctx.beginPath();
+      ctx.ellipse(6, 17, 18, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      this._drawEmitterEye(ctx, 8, -10, stroke);
+      // Smile + center blow circle
+      ctx.fillStyle = mouthColor;
+      ctx.beginPath();
+      ctx.arc(32, 2, blowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  _drawEmitterEye(ctx, x, y, stroke) {
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(x + 2, y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(x + 3.5, y - 1.5, 1.5, 0, Math.PI * 2);
+    ctx.fill();
   }
 }

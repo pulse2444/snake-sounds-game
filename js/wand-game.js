@@ -115,29 +115,64 @@ export class MagneticWandGame {
 
   _layoutBoard(preserveStates = false) {
     const n = this.roundWords.length;
-    const padX = 28;
-    const topPad = 76;
-    const bottomReserve = 148;
-    const availW = Math.max(300, this.width - padX * 2);
-    const availH = Math.max(200, this.height - topPad - bottomReserve);
+    const isPortraitGrid = this.width < 600 && n >= 3;
 
-    const gap = 22;
-    const cardW = Math.min(220, (availW - gap * (n - 1)) / n);
-    const cardH = Math.min(availH, cardW * 1.24, 270);
-    const totalW = n * cardW + (n - 1) * gap;
-    const startX = (this.width - totalW) * 0.5;
-    const startY = topPad + (availH - cardH) * 0.42;
+    if (isPortraitGrid) {
+      const padX = 16;
+      const topPad = 94;
+      const bottomReserve = 138;
+      const gapX = 12;
+      const gapY = 12;
+      const cols = 2;
+      const rows = Math.ceil(n / cols);
+      const availW = Math.max(240, this.width - padX * 2);
+      const availH = Math.max(200, this.height - topPad - bottomReserve);
+      const cardW = Math.min(185, (availW - gapX) / cols);
+      const cardH = Math.max(88, Math.min((availH - gapY * (rows - 1)) / rows, cardW * 1.18, 195));
+      const gridH = rows * cardH + (rows - 1) * gapY;
+      const startY = topPad + Math.max(0, (availH - gridH) * 0.42);
 
-    this.cards = this.roundWords.map((w, idx) => ({
-      wordObj: w,
-      img: this.loadedImgs.get(w.image),
-      x: startX + idx * (cardW + gap),
-      y: startY,
-      w: cardW,
-      h: cardH,
-    }));
+      this.cards = this.roundWords.map((w, idx) => {
+        const row = Math.floor(idx / cols);
+        const col = idx % cols;
+        const itemsInRow = row === rows - 1 ? n - row * cols : cols;
+        const rowW = itemsInRow * cardW + (itemsInRow - 1) * gapX;
+        const rowStartX = (this.width - rowW) * 0.5;
+        return {
+          wordObj: w,
+          img: this.loadedImgs.get(w.image),
+          x: rowStartX + col * (cardW + gapX),
+          y: startY + row * (cardH + gapY),
+          w: cardW,
+          h: cardH,
+        };
+      });
+    } else {
+      const narrow = this.width < 560;
+      const padX = narrow ? 16 : 28;
+      const topPad = narrow ? 94 : 76;
+      const bottomReserve = 148;
+      const availW = Math.max(260, this.width - padX * 2);
+      const availH = Math.max(200, this.height - topPad - bottomReserve);
 
-    const coinR = Math.max(15, Math.min(22, cardW * 0.115));
+      const gap = narrow ? 14 : 22;
+      const cardW = Math.min(220, (availW - gap * (n - 1)) / n);
+      const cardH = Math.min(availH, cardW * 1.24, 270);
+      const totalW = n * cardW + (n - 1) * gap;
+      const startX = (this.width - totalW) * 0.5;
+      const startY = topPad + (availH - cardH) * 0.42;
+
+      this.cards = this.roundWords.map((w, idx) => ({
+        wordObj: w,
+        img: this.loadedImgs.get(w.image),
+        x: startX + idx * (cardW + gap),
+        y: startY,
+        w: cardW,
+        h: cardH,
+      }));
+    }
+
+    const coinR = Math.max(15, Math.min(22, this.cards[0].w * 0.115));
 
     if (!preserveStates) {
       this.coins = [];
@@ -215,14 +250,17 @@ export class MagneticWandGame {
   _handlePointerMove(ev) {
     const p = this._getCanvasCoords(ev);
     this.wand.tx = p.x;
-    this.wand.ty = p.y;
+    this.wand.ty = ev.pointerType === 'touch' ? Math.max(54, p.y - 44) : p.y;
     this.pointerActive = true;
   }
 
   _handlePointerDown(ev) {
+    try {
+      this.canvas.setPointerCapture?.(ev.pointerId);
+    } catch {}
     const p = this._getCanvasCoords(ev);
     this.wand.tx = p.x;
-    this.wand.ty = p.y;
+    this.wand.ty = ev.pointerType === 'touch' ? Math.max(54, p.y - 44) : p.y;
     this.pointerActive = true;
     // If all coins are collected and child taps directly on the chest, trigger drop immediately!
     if (this.phase === 'toChest') {
@@ -470,17 +508,29 @@ export class MagneticWandGame {
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
 
-    // 2. Top status banner
+    // 2. Top status banner (responsive & clear of ← Home on narrow screens)
+    const narrow = w < 560;
+    const bannerFontSize = narrow
+      ? Math.max(15, Math.min(18, Math.round(w * 0.042)))
+      : w < 860
+        ? 18
+        : 22;
+    const bannerY = narrow ? 72 : 42;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#78350f';
-    ctx.font = '900 22px ui-rounded, system-ui, sans-serif';
-    const msg =
-      this.phase === 'pickup'
+    ctx.font = `900 ${bannerFontSize}px ui-rounded, system-ui, sans-serif`;
+    const msg = narrow
+      ? this.phase === 'pickup'
+        ? `Grab the coins! (${this.collectedCount}/${this.totalCoins})`
+        : this.phase === 'toChest'
+          ? 'Bring coins to the chest!'
+          : 'Treasure collected!'
+      : this.phase === 'pickup'
         ? `Wave the Magnetic Wand to pick up the coins! (${this.collectedCount}/${this.totalCoins})`
         : this.phase === 'toChest'
           ? 'Amazing! Bring your coins to the Treasure Chest!'
           : 'You did it! Treasure collected!';
-    ctx.fillText(msg, w * 0.5, 42);
+    ctx.fillText(msg, w * 0.5, bannerY, Math.max(200, w - (narrow ? 28 : 220)));
 
     // 3. Draw the completed word cards on the tabletop
     for (const card of this.cards) {
@@ -499,20 +549,22 @@ export class MagneticWandGame {
       ctx.stroke();
 
       // Word illustration
+      const labelPad = Math.max(28, Math.round(card.h * 0.22));
       if (card.img && card.img.complete && card.img.naturalWidth > 0) {
         const iw = card.w * 0.78;
-        const ih = card.h * 0.68;
+        const ih = Math.max(40, Math.min(card.h * 0.68, card.h - labelPad - 10));
         ctx.save();
         ctx.globalAlpha = 0.85;
-        ctx.drawImage(card.img, card.x + (card.w - iw) * 0.5, card.y + 12, iw, ih);
+        ctx.drawImage(card.img, card.x + (card.w - iw) * 0.5, card.y + 10, iw, ih);
         ctx.restore();
       }
 
       // Word label
+      const labelSize = Math.max(14, Math.round(card.w * 0.14));
       ctx.fillStyle = '#1e293b';
-      ctx.font = `900 ${Math.max(18, Math.round(card.w * 0.14))}px ui-rounded, system-ui, sans-serif`;
+      ctx.font = `900 ${labelSize}px ui-rounded, system-ui, sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(card.wordObj.word, card.x + card.w * 0.5, card.y + card.h - 18);
+      ctx.fillText(card.wordObj.word, card.x + card.w * 0.5, card.y + card.h - Math.max(10, Math.round(card.h * 0.085)), card.w - 14);
     }
 
     // 4. Draw magnetic attraction arcs for nearby table coins

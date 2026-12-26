@@ -283,10 +283,10 @@ export const PRAISE_PHRASES = [
   'Great center air!',
   'Way to go!',
   'You nailed it!',
-  'Sammy loves that S!',
+  '{name} loves that S!',
   'Shiny crisp hiss!',
   'Brilliant job!',
-  'Superstar snake!',
+  'Superstar sound!',
   'Spot-on tongue!',
 ];
 
@@ -294,14 +294,14 @@ export const WORD_COMPLETE_PHRASES = [
   'All coins earned! Amazing!',
   'You filled the card!',
   'Crisp and clear! Superstar!',
-  'High five, snake star!',
+  'High five, sound star!',
 ];
 
 export const GENTLE_HINTS = {
   soft: [
     'Almost! Hide your tongue behind your bottom teeth for a crisp S!',
     'Nice try! Gently smile and pop out a bright little snake sound!',
-    'So close! Let Sammy hear that clear center S inside the word!',
+    'So close! Let {name} hear that clear center S inside the word!',
   ],
   wet: [
     'A little splashy! Keep the air dry and skinny right through the CENTER!',
@@ -323,16 +323,12 @@ export const COIN_COLORS = [
   { name: 'violet', fill: '#8b5cf6', light: '#c4b5fd', dark: '#6d28d9', rim: '#fbbf24' },
 ];
 
-export const HATS = [
-  { id: 'none', name: 'Classic Sammy', cost: 0, desc: 'Ready to hiss!' },
-  { id: 'party', name: 'Party Hat', cost: 15, desc: 'Time to celebrate!' },
-  { id: 'sunglasses', name: 'Cool Shades', cost: 30, desc: 'Sssss-super cool!' },
-  { id: 'crown', name: 'Royal Crown', cost: 45, desc: 'King of Snake Sounds!' },
-  { id: 'pirate', name: 'Pirate Hat', cost: 60, desc: 'Ahoy, treasure!' },
-  { id: 'astronaut', name: 'Space Helmet', cost: 75, desc: 'Out of this world!' },
-  { id: 'wizard', name: 'Wizard Hat', cost: 90, desc: 'Magical S spells!' },
-  { id: 'cape', name: 'Super Cape', cost: 120, desc: 'Ultimate S Hero!' },
-];
+export { HATS } from './characters.js';
+
+export function formatCharacterText(text, name = 'Sammy') {
+  if (!text) return '';
+  return String(text).replaceAll('{name}', name || 'Sammy');
+}
 
 export function getWordsByDeck(deckId) {
   if (deckId === 'all') return [...WORDS];

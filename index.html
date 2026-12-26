@@ -2,8 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#10b981" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>Sammy's Snake Sounds</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2310b981'/%3E%3Ctext x='32' y='44' font-family='sans-serif' font-size='38' font-weight='900' fill='%23fff' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -13,14 +18,15 @@
     <section id="view-home" class="view active" aria-label="Home">
       <header class="topbar">
         <div class="brand">
-          <span class="brand-dot"></span>
+          <span id="brand-dot" class="brand-dot"></span>
           <span class="brand-title">Sammy's Snake Sounds</span>
         </div>
         <div class="topbar-actions">
-          <button id="btn-open-hats" class="pill-btn pill-gold" type="button">
-            <span class="coin-glyph">●</span>
+          <button id="btn-open-hats" class="pill-btn pill-gold dressup-pill" type="button">
+            <span class="coin-glyph" aria-hidden="true">●</span>
             <span id="home-total-coins">0</span> Coins
-            <span class="pill-sub">Sammy's Hats</span>
+            <span class="pill-sub">Dress Up!</span>
+            <span id="new-unlock-dot" class="new-unlock-dot hidden" title="New treasure unlocked!" aria-label="New treasure unlocked">NEW</span>
           </button>
           <button class="icon-btn" data-open-settings type="button" title="Parent Controls" aria-label="Parent Controls">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -29,10 +35,11 @@
       </header>
 
       <main class="home-main">
-        <div class="hero-card">
-          <div id="home-sammy-slot" class="sammy-hero"></div>
+        <div id="hero-card" class="hero-card">
+          <div id="home-sammy-slot" class="sammy-hero" role="button" tabindex="0" aria-label="Open Dress-Up Closet"></div>
           <div class="hero-copy">
-            <h1>Let's Practice Our <span class="s-glow">Snake Sound!</span></h1>
+            <div id="hero-buddy-badge" class="hero-buddy-badge">Sammy the Snake</div>
+            <h1 id="hero-greeting">Practice with <span class="s-glow">Sammy!</span></h1>
             <p class="hero-sub">
               Hide your tongue behind your bottom teeth and send the air straight out the <strong>CENTER</strong> — earn <strong>5 shiny coins</strong> on each card, then scoop them all up with the <strong>Magnetic Wand!</strong>
             </p>
@@ -41,11 +48,23 @@
                 How to Make the Snake Sound
               </button>
               <button id="btn-open-warmup" class="big-btn btn-mint" type="button">
-                Snake Hiss Warm-Up
+                Hiss Warm-Up
+              </button>
+              <button id="btn-hero-dressup" class="big-btn btn-gold" type="button">
+                Dress-Up Closet
+                <span id="hero-unlock-hint" class="hero-unlock-hint hidden"></span>
               </button>
             </div>
           </div>
         </div>
+
+        <section class="buddy-picker-section" aria-label="Choose your buddy">
+          <div class="section-row">
+            <h2 class="section-heading">Pick Your Buddy</h2>
+            <span id="buddy-outfit-summary" class="section-hint"></span>
+          </div>
+          <div id="buddy-picker-strip" class="buddy-picker-strip"></div>
+        </section>
 
         <h2 class="section-heading">Pick Your Word Cards</h2>
         <div id="deck-grid" class="deck-grid"></div>
@@ -54,7 +73,7 @@
 
     <!-- ==================== PRACTICE SCREEN ==================== -->
     <section id="view-practice" class="view" aria-label="Practice">
-      <header class="topbar">
+      <header class="topbar practice-topbar">
         <button id="btn-practice-home" class="pill-btn pill-soft" type="button">
           ← Home
         </button>
@@ -63,7 +82,7 @@
 
         <div class="topbar-actions">
           <div class="pill-btn pill-gold static-pill">
-            <span class="coin-glyph">●</span>
+            <span class="coin-glyph" aria-hidden="true">●</span>
             <span id="practice-total-coins">0</span>
           </div>
           <button class="icon-btn" data-open-settings type="button" title="Parent Controls" aria-label="Parent Controls">
@@ -95,12 +114,14 @@
           </div>
         </div>
 
-        <!-- Sammy + Instant Word Clarity Gauge Side Panel -->
+        <!-- Active Buddy + Instant Word Clarity Gauge Side Panel -->
         <aside class="sammy-panel">
-          <div id="speech-bubble" class="speech-bubble">
-            Say the word naturally — Sammy listens for a crisp S!
+          <div class="companion-top">
+            <div id="speech-bubble" class="speech-bubble">
+              Say the word naturally — Sammy listens for a crisp S!
+            </div>
+            <div id="practice-sammy-slot" class="sammy-side"></div>
           </div>
-          <div id="practice-sammy-slot" class="sammy-side"></div>
 
           <div id="clarity-card" class="clarity-card" aria-label="Word clarity meter">
             <div class="clarity-head">
@@ -174,7 +195,7 @@
               Play More Words!
             </button>
             <button id="btn-wand-hats" class="big-btn btn-gold" type="button">
-              Sammy's Hats
+              Dress-Up Closet
             </button>
           </div>
         </div>
@@ -193,7 +214,7 @@
           <div class="step-pill"><span>3</span> Point to the middle and push air out the CENTER: <strong>sssss!</strong></div>
         </div>
         <div class="modal-actions">
-          <button id="btn-guide-to-warmup" class="big-btn btn-mint" type="button">Try Snake Hiss Warm-Up!</button>
+          <button id="btn-guide-to-warmup" class="big-btn btn-mint" type="button">Try Hiss Warm-Up!</button>
           <button class="big-btn btn-sky" data-close-modal="modal-guide" type="button">Got It!</button>
         </div>
       </div>
@@ -224,14 +245,54 @@
       </div>
     </div>
 
-    <!-- ==================== HATS CLOSET MODAL ==================== -->
+    <!-- ==================== BUDDY & DRESS-UP STUDIO MODAL ==================== -->
     <div id="modal-hats" class="overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="hats-title">
-      <div class="modal-card hats-modal-card">
+      <div class="modal-card hats-modal-card studio-modal-card">
         <button class="modal-close" data-close-modal="modal-hats" type="button" aria-label="Close">×</button>
-        <h2 id="hats-title">Sammy's Hat Closet</h2>
-        <p class="modal-lead">You have <strong id="hats-coin-count">0</strong> shiny coins collected!</p>
-        <div id="hats-preview" class="hats-preview"></div>
-        <div id="hats-grid" class="hats-grid"></div>
+        <div class="studio-header">
+          <h2 id="hats-title">Buddy Dress-Up Studio</h2>
+          <p class="modal-lead">You have <strong id="hats-coin-count">0</strong> shiny coins collected!</p>
+        </div>
+
+        <!-- Quick Buddy Selector Pills -->
+        <div id="studio-buddy-pills" class="studio-buddy-pills" role="tablist" aria-label="Switch buddy"></div>
+
+        <!-- Preview Stage + Progress -->
+        <div id="studio-stage" class="studio-stage">
+          <div id="hats-preview" class="hats-preview studio-preview"></div>
+          <div class="studio-info">
+            <div class="studio-buddy-name-row">
+              <strong id="studio-buddy-name">Sammy</strong>
+              <span id="studio-buddy-title" class="studio-buddy-title"></span>
+            </div>
+            <p id="studio-buddy-tagline" class="studio-buddy-tagline"></p>
+
+            <div class="unlock-progress-card">
+              <div class="unlock-progress-head">
+                <span id="unlock-progress-label">Next treasure</span>
+                <span id="unlock-progress-meta" class="unlock-progress-meta"></span>
+              </div>
+              <div class="unlock-progress-track">
+                <div id="unlock-progress-fill" class="unlock-progress-fill" style="width: 0%;"></div>
+              </div>
+            </div>
+
+            <div class="studio-quick-actions">
+              <button id="btn-surprise-mix" class="pill-btn pill-gold" type="button">
+                Surprise Mix!
+              </button>
+              <button id="btn-take-off-all" class="pill-btn pill-soft" type="button">
+                Take Off All
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Slot Tabs -->
+        <div id="studio-tabs" class="studio-tabs" role="tablist" aria-label="Accessory categories"></div>
+
+        <!-- Accessory Tile Grid -->
+        <div id="hats-grid" class="hats-grid studio-grid"></div>
       </div>
     </div>
 
@@ -241,6 +302,24 @@
         <div class="drawer-header">
           <h2 id="settings-title">Parent Controls</h2>
           <button class="modal-close" data-close-modal="drawer-settings" type="button" aria-label="Close">×</button>
+        </div>
+
+        <!-- Play on Tablet / Phone (Wi-Fi) Card (shown only when /api/lan-info returns lanIps) -->
+        <div id="lan-share-card" class="lan-share-card hidden">
+          <div class="lan-share-head">
+            <span class="lan-dot" aria-hidden="true"></span>
+            <strong>Play on Tablet / Phone (Wi-Fi)</strong>
+          </div>
+          <p class="setting-help">Open this link on your Samsung tablet or phone on the same Wi-Fi:</p>
+          <div id="lan-url-list" class="lan-url-list"></div>
+          <p class="lan-tip">On first visit, tap <strong>Advanced → Proceed</strong> to trust your PC.</p>
+        </div>
+
+        <div class="setting-group">
+          <label class="setting-label" for="select-mic-device">Microphone</label>
+          <select id="select-mic-device" class="mic-select">
+            <option value="">Default Microphone</option>
+          </select>
         </div>
 
         <div class="setting-group">
@@ -346,7 +425,7 @@
         </div>
 
         <div class="setting-group danger-zone">
-          <button id="btn-reset-progress" class="text-danger-btn" type="button">Reset saved coins &amp; hats</button>
+          <button id="btn-reset-progress" class="text-danger-btn" type="button">Reset saved coins &amp; outfits</button>
         </div>
       </aside>
     </div>

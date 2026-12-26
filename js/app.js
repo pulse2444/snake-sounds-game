@@ -1,24 +1,38 @@
 import {
   DECKS,
-  WORDS,
-  HATS,
   COIN_COLORS,
   PRAISE_PHRASES,
   WORD_COMPLETE_PHRASES,
   GENTLE_HINTS,
   getWordsByDeck,
   pickRandom,
+  formatCharacterText,
 } from './words.js';
+import {
+  CHARACTERS,
+  ACCESSORY_SLOTS,
+  ACCESSORIES,
+  getCharacterById,
+  getAccessoryById,
+  getAllUnlockableItems,
+  getNewlyUnlockedItems,
+  getNextUnlock,
+  migrateEquippedFromLegacy,
+  renderCharacterSVG,
+} from './characters.js';
 import { SnakeMicEngine, SoundFX, computeCustomCalibration } from './audio-engine.js';
-import { renderSammySVG } from './sammy.js';
 import { renderMouthGuideSVG, WarmupBubbleGame } from './warmup.js';
 import { MagneticWandGame } from './wand-game.js';
 
 const STORAGE_KEY = 'sammy-snake-sounds-v1';
 
+const DEFAULT_EQUIPPED = { hat: 'none', eyewear: 'none', outfit: 'none' };
+
 const DEFAULT_STATE = {
   totalCoins: 0,
-  equippedHat: 'none',
+  selectedCharacter: 'sammy',
+  equipped: { ...DEFAULT_EQUIPPED },
+  seenUnlockCount: 0,
   wordMastery: {}, // wordId -> times completed
   settings: {
     mode: 'practice',        // 'practice' | 'parentOnly'
@@ -27,18 +41,32 @@ const DEFAULT_STATE = {
     wordsPerRound: 3,
     ttsEnabled: true,
     sfxEnabled: true,
+    micDeviceId: '',
     customCalibration: null, // { centroidCutoff, crispVsWetCutoff, quality, message }
   },
 };
+
+function getUnlockedCount(totalCoins) {
+  const coins = Number(totalCoins) || 0;
+  return getAllUnlockableItems().filter((item) => item.cost <= coins).length;
+}
 
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_STATE);
     const parsed = JSON.parse(raw);
+    const totalCoins = Number(parsed.totalCoins) || 0;
+    const migrated = migrateEquippedFromLegacy(parsed);
+    const currentUnlocked = getUnlockedCount(totalCoins);
     return {
-      totalCoins: Number(parsed.totalCoins) || 0,
-      equippedHat: typeof parsed.equippedHat === 'string' ? parsed.equippedHat : 'none',
+      totalCoins,
+      selectedCharacter: migrated.selectedCharacter,
+      equipped: { ...DEFAULT_EQUIPPED, ...migrated.equipped },
+      seenUnlockCount:
+        typeof parsed.seenUnlockCount === 'number' && Number.isFinite(parsed.seenUnlockCount)
+          ? parsed.seenUnlockCount
+          : currentUnlocked,
       wordMastery: parsed.wordMastery && typeof parsed.wordMastery === 'object' ? parsed.wordMastery : {},
       settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
     };
@@ -52,18 +80,36 @@ function saveState() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch {}
 }
 
+function getActiveCharacter() {
+  return getCharacterById(appState.selectedCharacter);
+}
+
+function renderActiveSVG(mood = 'happy', overrides = {}) {
+  const char = overrides.character ? getCharacterById(overrides.character) : getActiveCharacter();
+  return renderCharacterSVG({
+    character: char.id,
+    hat: overrides.hat ?? appState.equipped.hat,
+    eyewear: overrides.eyewear ?? appState.equipped.eyewear,
+    outfit: overrides.outfit ?? appState.equipped.outfit,
+    mood,
+    className: overrides.className || 'sammy-svg',
+  });
+}
+
 // Runtime session state
 let currentView = 'home'; // 'home' | 'practice' | 'wand'
 let activeDeckId = 'initial';
+let activeStudioTab = 'hat'; // 'hat' | 'eyewear' | 'outfit'
 let roundWords = [];      // array of word objects
 let roundCoins = [];      // array of earned counts matching roundWords
 let wordIndex = 0;
 let advancingTimer = null;
 let sammyMood = 'happy';
 let moodResetTimer = null;
-let lastWarmupStars = 0;
 let toastTimer = null;
 let tuneState = { step: 'idle', crispSample: null, wetSample: null };
+let wakeLockSentinel = null;
+let pendingWandCoins = 0;
 
 const soundFX = new SoundFX();
 soundFX.sfxEnabled = appState.settings.sfxEnabled;
@@ -83,19 +129,95 @@ const micEngine = new SnakeMicEngine({
   onCalibration: handleMicCalibration,
   onMicTuneResult: handleMicTuneResult,
   onStateChange: handleMicStateChange,
+  deviceId: appState.settings.micDeviceId || '',
 });
 micEngine.setSensitivity(appState.settings.sensitivity);
 micEngine.setMode(appState.settings.mode);
 micEngine.setCustomCalibration(appState.settings.customCalibration);
 
+// ==================== SCREEN WAKE LOCK & AUDIO RESUME ====================
+function shouldHoldWakeLock() {
+  const warmupOpen = $('modal-warmup') && !$('modal-warmup').classList.contains('hidden');
+  return currentView === 'practice' || currentView === 'wand' || warmupOpen;
+}
+
+async function syncWakeLock() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  try {
+    if (shouldHoldWakeLock()) {
+      if (!wakeLockSentinel) {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => {
+          wakeLockSentinel = null;
+        });
+      }
+    } else if (wakeLockSentinel) {
+      const sentinel = wakeLockSentinel;
+      wakeLockSentinel = null;
+      await sentinel.release();
+    }
+  } catch {
+    wakeLockSentinel = null;
+  }
+}
+
+function resumeAudioContexts() {
+  soundFX.resumeIfSuspended?.();
+  micEngine.resumeIfSuspended?.();
+}
+
+// ==================== THEME & HELPERS ====================
+function applyCharacterTheme(charObj = getActiveCharacter()) {
+  const root = document.documentElement;
+  root.style.setProperty('--buddy-color', charObj.color);
+  root.style.setProperty('--buddy-bg', charObj.bg);
+  root.style.setProperty('--buddy-border', charObj.border);
+  root.style.setProperty('--buddy-dark', charObj.dark);
+}
+
+function formatEquippedSummary() {
+  const names = [];
+  for (const slot of ['hat', 'eyewear', 'outfit']) {
+    const id = appState.equipped[slot];
+    if (id && id !== 'none') {
+      const item = getAccessoryById(slot, id);
+      if (item && item.id !== 'none') names.push(item.name);
+    }
+  }
+  return names.length > 0 ? `Wearing: ${names.join(' • ')}` : 'Ready to dress up!';
+}
+
+function selectCharacter(charId) {
+  const charObj = getCharacterById(charId);
+  appState.selectedCharacter = charObj.id;
+  saveState();
+  applyCharacterTheme(charObj);
+  if (warmupGame) {
+    warmupGame.setCharacter(charObj);
+  }
+  soundFX.playButton();
+  refreshAllCharacterSlots();
+  updateHomeHeroCopy();
+  renderBuddyPickerStrip();
+  if (!$('modal-hats').classList.contains('hidden')) {
+    renderDressUpStudio();
+  }
+  if (currentView === 'practice' && roundWords[wordIndex]) {
+    setBubble(formatCharacterText('Say the word naturally — {name} listens for a crisp S!', charObj.name));
+  }
+}
+
 // ==================== INITIALIZATION ====================
 function init() {
+  applyCharacterTheme();
   $('guide-svg-slot').innerHTML = renderMouthGuideSVG({ liveIdPrefix: 'mg' });
   syncSettingsUI();
   updateMicQualityUI(micEngine.getMicInfo());
   updateTuneUI();
   renderHome();
   bindEvents();
+  refreshMicDeviceList();
+  loadLanShareInfo();
 }
 
 function showView(name) {
@@ -110,12 +232,38 @@ function showView(name) {
     wandGame.stop();
   }
   updateCoinCounters();
+  syncWakeLock();
 }
 
 function updateCoinCounters() {
   $('home-total-coins').textContent = appState.totalCoins;
   $('practice-total-coins').textContent = appState.totalCoins;
   $('hats-coin-count').textContent = appState.totalCoins;
+  updateUnlockIndicators();
+}
+
+function updateUnlockIndicators() {
+  const unlockedCount = getUnlockedCount(appState.totalCoins);
+  const hasNew = unlockedCount > appState.seenUnlockCount;
+  const dot = $('new-unlock-dot');
+  if (dot) dot.classList.toggle('hidden', !hasNew);
+
+  const hint = $('hero-unlock-hint');
+  if (hint) {
+    if (hasNew) {
+      hint.textContent = 'NEW!';
+      hint.classList.remove('hidden');
+    } else {
+      const next = getNextUnlock(appState.totalCoins);
+      if (next) {
+        hint.textContent = `${next.remaining} to next`;
+        hint.classList.remove('hidden');
+      } else {
+        hint.textContent = 'All 21!';
+        hint.classList.remove('hidden');
+      }
+    }
+  }
 }
 
 function showToast(msg, ms = 2400) {
@@ -129,27 +277,81 @@ function showToast(msg, ms = 2400) {
 function setSammyMood(mood, durationMs = 0) {
   sammyMood = mood;
   const slot = $('practice-sammy-slot');
-  if (slot) slot.innerHTML = renderSammySVG({ hat: appState.equippedHat, mood });
+  if (slot) slot.innerHTML = renderActiveSVG(mood);
   clearTimeout(moodResetTimer);
   if (durationMs > 0) {
     moodResetTimer = setTimeout(() => {
       sammyMood = 'happy';
-      if (slot) slot.innerHTML = renderSammySVG({ hat: appState.equippedHat, mood: 'happy' });
+      if (slot) slot.innerHTML = renderActiveSVG('happy');
     }, durationMs);
   }
 }
 
-function refreshAllSammySlots() {
-  $('home-sammy-slot').innerHTML = renderSammySVG({ hat: appState.equippedHat, mood: 'happy' });
-  $('practice-sammy-slot').innerHTML = renderSammySVG({ hat: appState.equippedHat, mood: sammyMood });
-  $('wand-sammy-slot').innerHTML = renderSammySVG({ hat: appState.equippedHat, mood: 'celebrate' });
-  $('hats-preview').innerHTML = renderSammySVG({ hat: appState.equippedHat, mood: 'happy' });
+function refreshAllCharacterSlots() {
+  const homeSlot = $('home-sammy-slot');
+  if (homeSlot) homeSlot.innerHTML = renderActiveSVG('happy');
+  const practiceSlot = $('practice-sammy-slot');
+  if (practiceSlot) practiceSlot.innerHTML = renderActiveSVG(sammyMood);
+  const wandSlot = $('wand-sammy-slot');
+  if (wandSlot) wandSlot.innerHTML = renderActiveSVG('celebrate');
+  const hatsPreview = $('hats-preview');
+  if (hatsPreview) hatsPreview.innerHTML = renderActiveSVG('happy');
+}
+
+function updateHomeHeroCopy() {
+  const char = getActiveCharacter();
+  const badge = $('hero-buddy-badge');
+  if (badge) badge.textContent = char.title;
+  const greeting = $('hero-greeting');
+  if (greeting) {
+    greeting.innerHTML = `Practice with <span class="s-glow">${char.name}!</span>`;
+  }
+  const summary = $('buddy-outfit-summary');
+  if (summary) summary.textContent = formatEquippedSummary();
+  const warmupTitle = $('warmup-title');
+  if (warmupTitle) warmupTitle.textContent = `${char.name}'s Hiss Warm-Up`;
+  const wandClosetBtn = $('btn-wand-hats');
+  if (wandClosetBtn) wandClosetBtn.textContent = `${char.name}'s Closet`;
 }
 
 // ==================== HOME SCREEN ====================
+function renderBuddyPickerStrip() {
+  const strip = $('buddy-picker-strip');
+  if (!strip) return;
+  strip.innerHTML = CHARACTERS.map((char) => {
+    const selected = char.id === appState.selectedCharacter;
+    return `
+      <button type="button" class="buddy-card ${selected ? 'selected' : ''}" data-buddy="${char.id}"
+        aria-pressed="${selected}"
+        style="--char-color:${char.color}; --char-bg:${char.bg}; --char-border:${char.border}; --char-dark:${char.dark};">
+        ${selected ? '<span class="buddy-active-check" aria-hidden="true">✓</span>' : ''}
+        ${renderCharacterSVG({
+          character: char.id,
+          hat: appState.equipped.hat,
+          eyewear: appState.equipped.eyewear,
+          outfit: appState.equipped.outfit,
+          mood: 'happy',
+          className: 'sammy-svg',
+        })}
+        <span class="buddy-name">${char.name}</span>
+        <span class="buddy-species">${char.species}</span>
+      </button>
+    `;
+  }).join('');
+
+  strip.querySelectorAll('.buddy-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectCharacter(btn.dataset.buddy);
+    });
+  });
+}
+
 function renderHome() {
+  applyCharacterTheme();
   updateCoinCounters();
-  refreshAllSammySlots();
+  updateHomeHeroCopy();
+  refreshAllCharacterSlots();
+  renderBuddyPickerStrip();
 
   const grid = $('deck-grid');
   grid.innerHTML = DECKS.map((deck) => {
@@ -178,7 +380,6 @@ function renderHome() {
 // ==================== PRACTICE ROUND ====================
 function pickRoundWords(deckId, count) {
   const pool = [...getWordsByDeck(deckId)];
-  // Slightly prefer less-practiced words while keeping fun variety
   pool.sort((a, b) => {
     const ma = appState.wordMastery[a.id] || 0;
     const mb = appState.wordMastery[b.id] || 0;
@@ -194,10 +395,11 @@ function startDeckRound(deckId) {
   roundCoins = roundWords.map(() => 0);
   wordIndex = 0;
 
+  const char = getActiveCharacter();
   showView('practice');
   renderRoundStrip();
   renderCurrentWord(true);
-  setBubble('Say the word naturally — Sammy listens for a crisp S!');
+  setBubble(formatCharacterText('Say the word naturally — {name} listens for a crisp S!', char.name));
   setSammyMood('happy');
   resetClarityGauge();
 }
@@ -269,6 +471,7 @@ function awardCoin(source = 'manual') {
   const maxC = appState.settings.coinsPerWord;
   if (roundCoins[wordIndex] >= maxC) return;
 
+  const char = getActiveCharacter();
   const newCount = ++roundCoins[wordIndex];
   const card = $('word-card');
   card.classList.remove('celebrate');
@@ -281,12 +484,11 @@ function awardCoin(source = 'manual') {
   micEngine.muteFor(950);
 
   if (newCount >= maxC) {
-    // Word finished!
     const w = roundWords[wordIndex];
     appState.wordMastery[w.id] = (appState.wordMastery[w.id] || 0) + 1;
     saveState();
 
-    const praise = pickRandom(WORD_COMPLETE_PHRASES);
+    const praise = formatCharacterText(pickRandom(WORD_COMPLETE_PHRASES), char.name);
     setBubble(praise, 'cheer');
     setSammyMood('celebrate', 1600);
     soundFX.playWordComplete();
@@ -306,10 +508,9 @@ function awardCoin(source = 'manual') {
       }
     }, 1050);
   } else {
-    const praise = pickRandom(PRAISE_PHRASES);
+    const praise = formatCharacterText(pickRandom(PRAISE_PHRASES), char.name);
     setBubble(`${praise} (${newCount}/${maxC})`, 'cheer');
     setSammyMood('cheer', 900);
-    // Keep practice snappy for natural words: chime + cheer on coins 1–4, TTS praise on card completion
   }
 }
 
@@ -320,7 +521,7 @@ function undoLastCoin() {
     roundCoins[wordIndex]--;
     renderCoinSlots();
     renderRoundStrip();
-    setBubble('No worries! Let\'s try that one again!');
+    setBubble("No worries! Let's try that one again!");
     setSammyMood('happy');
     soundFX.playButton();
   }
@@ -329,7 +530,6 @@ function undoLastCoin() {
 function skipWord() {
   if (currentView !== 'practice') return;
   clearTimeout(advancingTimer);
-  const w = roundWords[wordIndex];
   const usedIds = new Set(roundWords.map((rw) => rw.id));
   const pool = getWordsByDeck(activeDeckId).filter((cw) => !usedIds.has(cw.id));
   if (pool.length > 0) {
@@ -346,9 +546,8 @@ function skipWord() {
 
 // ==================== MAGNETIC WAND REWARD ====================
 function launchWandReward() {
-  const prevCoins = appState.totalCoins;
   const earnedThisRound = roundCoins.reduce((sum, c) => sum + c, 0);
-  const coinsToAward = Math.max(earnedThisRound, roundWords.length * appState.settings.coinsPerWord);
+  pendingWandCoins = Math.max(earnedThisRound, roundWords.length * appState.settings.coinsPerWord);
 
   $('wand-done-overlay').classList.add('hidden');
   $('btn-wand-drop-fallback').classList.add('hidden');
@@ -365,23 +564,39 @@ function launchWandReward() {
       },
       onChestComplete: () => {
         $('btn-wand-drop-fallback').classList.add('hidden');
-        appState.totalCoins += coinsToAward;
+        const beforeCoins = appState.totalCoins;
+        const awarded = pendingWandCoins;
+        pendingWandCoins = 0;
+        appState.totalCoins += awarded;
         saveState();
         updateCoinCounters();
 
-        const newlyUnlocked = HATS.filter((h) => h.cost > prevCoins && h.cost <= appState.totalCoins);
-        $('wand-done-title').textContent = 'Treasure Collected!';
-        $('wand-done-detail').textContent = `You picked up ${coinsToAward} shiny magnetic coins! Total treasure: ${appState.totalCoins} coins.`;
+        const char = getActiveCharacter();
+        const newlyUnlocked = getNewlyUnlockedItems(beforeCoins, appState.totalCoins);
+        $('wand-done-title').textContent = `${char.name} Found Treasure!`;
+        $('wand-done-detail').textContent = `You picked up ${awarded} shiny magnetic coins! Total treasure: ${appState.totalCoins} coins.`;
 
         const banner = $('wand-unlock-banner');
         if (newlyUnlocked.length > 0) {
-          banner.textContent = `New Hat Unlocked for Sammy: ${newlyUnlocked[newlyUnlocked.length - 1].name}!`;
+          soundFX.playUnlock?.();
+          const chips = newlyUnlocked.map((item) => {
+            const slotMeta = ACCESSORY_SLOTS.find((s) => s.id === item.slot);
+            const slotLabel = slotMeta ? slotMeta.label : item.slot;
+            return `<span class="unlock-chip">★ ${item.name} <small>(${slotLabel})</small></span>`;
+          }).join('');
+          banner.innerHTML = `
+            <div class="unlock-banner-title">${newlyUnlocked.length === 1 ? 'New Treasure Unlocked!' : `${newlyUnlocked.length} New Treasures Unlocked!`}</div>
+            <div class="unlock-chip-list">${chips}</div>
+          `;
           banner.classList.remove('hidden');
         } else {
+          banner.innerHTML = '';
           banner.classList.add('hidden');
         }
 
-        $('wand-sammy-slot').innerHTML = renderSammySVG({ hat: appState.equippedHat, mood: 'celebrate' });
+        const closetBtn = $('btn-wand-hats');
+        if (closetBtn) closetBtn.textContent = `${char.name}'s Closet`;
+        $('wand-sammy-slot').innerHTML = renderActiveSVG('celebrate');
         $('wand-done-overlay').classList.remove('hidden');
       },
     });
@@ -432,6 +647,83 @@ function updateMicQualityUI(info) {
   detail.textContent = info.detail;
 }
 
+async function refreshMicDeviceList() {
+  const select = $('select-mic-device');
+  if (!select || !micEngine.listMicrophones) return;
+  const devices = await micEngine.listMicrophones();
+  const current = appState.settings.micDeviceId || '';
+  const options = ['<option value="">Default Microphone</option>'];
+  devices.forEach((d) => {
+    const selected = d.deviceId === current ? 'selected' : '';
+    const safeLabel = d.label.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeId = d.deviceId.replace(/"/g, '&quot;');
+    options.push(`<option value="${safeId}" ${selected}>${safeLabel}</option>`);
+  });
+  select.innerHTML = options.join('');
+}
+
+async function loadLanShareInfo() {
+  const card = $('lan-share-card');
+  const list = $('lan-url-list');
+  if (!card || !list) return;
+  const host = window.location.hostname;
+  const isLocalHost =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  if (!isLocalHost) return;
+  try {
+    const res = await fetch('/api/lan-info', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const lanIps = Array.isArray(data?.lanIps) ? data.lanIps : [];
+    const httpsUrls = Array.isArray(data?.httpsUrls) && data.httpsUrls.length > 0
+      ? data.httpsUrls
+      : lanIps.map((ip) => `https://${ip}:${data?.httpsPort || 8443}`);
+    if (lanIps.length === 0 || httpsUrls.length === 0) return;
+
+    list.innerHTML = httpsUrls.map((url) => {
+      const safe = String(url).replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return `
+        <button type="button" class="lan-copy-btn" data-copy-url="${safe}">
+          <span>${safe}</span>
+          <span class="lan-copy-tag">Copy</span>
+        </button>
+      `;
+    }).join('');
+
+    list.querySelectorAll('.lan-copy-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const url = btn.dataset.copyUrl;
+        const tag = btn.querySelector('.lan-copy-tag');
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          if (tag) tag.textContent = 'Copied!';
+          showToast(`Copied ${url}`);
+          setTimeout(() => { if (tag) tag.textContent = 'Copy'; }, 1800);
+        } catch {
+          showToast(url, 4000);
+        }
+      });
+    });
+
+    card.classList.remove('hidden');
+  } catch {
+    // Static-hosted or endpoint unavailable — stay gracefully hidden
+  }
+}
+
 function updateTuneUI() {
   const status = $('tune-status');
   const startBtn = $('btn-tune-start');
@@ -465,14 +757,12 @@ function updateTuneUI() {
 }
 
 function handleMicFrame(m) {
-  // Subtle live dot pulsing on Clarity Gauge while speaking naturally
   const dot = $('clarity-live-dot');
   if (dot) {
     dot.classList.toggle('active', !!m.isSpeech && !m.muted);
     dot.classList.toggle('crisp', !!m.isCrispS && !m.muted);
   }
 
-  // Brighten center air ribbon inside Mouth Guide modal if open
   const mgAir = $('mg-center-air');
   if (mgAir) {
     const scale = 1 + (m.sibilanceScore / 100) * 0.22;
@@ -480,12 +770,10 @@ function handleMicFrame(m) {
     mgAir.style.transform = `scale(${scale.toFixed(2)})`;
   }
 
-  // Feed Warm-Up bubble meadow
   if (warmupGame && !$('modal-warmup').classList.contains('hidden')) {
     warmupGame.setMicMetrics(m);
   }
 
-  // Update Parent Debug Meter
   const toPct = (db) => Math.max(0, Math.min(100, Math.round((db / 32) * 100)));
   $('dbg-low').style.width = `${toPct(m.voiceOverFloorDb)}%`;
   $('dbg-mid').style.width = `${toPct(m.wetOverFloorDb)}%`;
@@ -528,14 +816,15 @@ function handleMicGoodS() {
 
 function handleMicNudge(reason) {
   if (currentView !== 'practice' || appState.settings.mode !== 'practice') return;
-  const msg = pickRandom(GENTLE_HINTS[reason] || GENTLE_HINTS.soft);
+  const char = getActiveCharacter();
+  const msg = formatCharacterText(pickRandom(GENTLE_HINTS[reason] || GENTLE_HINTS.soft), char.name);
   setBubble(msg, 'nudge');
   setSammyMood('nudge', 1400);
 }
 
 function handleMicTuneResult(kind, result) {
   if (!result.hasFricative) {
-    showToast('Didn\'t catch the S/Sh clearly — try saying it a little louder.');
+    showToast("Didn't catch the S/Sh clearly — try saying it a little louder.");
     micEngine.captureCalibrationSample(kind);
     return;
   }
@@ -561,6 +850,7 @@ function handleMicTuneResult(kind, result) {
 }
 
 function handleMicCalibration({ calibrating }) {
+  const char = getActiveCharacter();
   if (calibrating) {
     $('mic-feedback-hint').textContent = 'Shhh… learning the quiet room for a moment!';
     $('dbg-status').textContent = 'Calibrating room noise floor…';
@@ -568,7 +858,7 @@ function handleMicCalibration({ calibrating }) {
     $('mic-feedback-hint').textContent =
       appState.settings.mode === 'parentOnly'
         ? 'Live clarity meter ready! Parent awards coins with Space or Great S!.'
-        : 'Speak words normally — Sammy listens for a crisp center S!';
+        : formatCharacterText('Speak words normally — {name} listens for a crisp center S!', char.name);
     $('dbg-status').textContent = 'Calibrated and listening!';
     if ($('clarity-badge') && $('clarity-badge').textContent === 'Ready') {
       $('clarity-badge').textContent = 'Listening';
@@ -586,6 +876,9 @@ function handleMicStateChange({ running, error, micInfo }) {
     label.textContent = running ? on : off;
   });
   updateMicQualityUI(micInfo || micEngine.getMicInfo());
+  if (running) {
+    refreshMicDeviceList();
+  }
   if (!running && tuneState.step !== 'idle') {
     tuneState.step = 'idle';
     updateTuneUI();
@@ -609,11 +902,23 @@ async function toggleMic() {
   }
 }
 
-// ==================== MODALS: WARM-UP, HATS, SETTINGS ====================
+// ==================== MODALS: WARM-UP, DRESS-UP STUDIO, SETTINGS ====================
 function openModal(id) {
   $(id).classList.remove('hidden');
   if (id === 'modal-warmup') startWarmup();
-  if (id === 'modal-hats') renderHatsCloset();
+  if (id === 'modal-hats') {
+    const unlockedCount = getUnlockedCount(appState.totalCoins);
+    if (unlockedCount > appState.seenUnlockCount) {
+      appState.seenUnlockCount = unlockedCount;
+      saveState();
+      updateUnlockIndicators();
+    }
+    renderDressUpStudio();
+  }
+  if (id === 'drawer-settings') {
+    refreshMicDeviceList();
+  }
+  syncWakeLock();
 }
 
 function closeModal(id) {
@@ -622,6 +927,7 @@ function closeModal(id) {
     warmupGame.stop();
     micEngine.setMode(appState.settings.mode);
   }
+  syncWakeLock();
 }
 
 function renderWarmupStars(count) {
@@ -631,14 +937,15 @@ function renderWarmupStars(count) {
 }
 
 function startWarmup() {
-  lastWarmupStars = 0;
+  const char = getActiveCharacter();
+  const warmupTitle = $('warmup-title');
+  if (warmupTitle) warmupTitle.textContent = `${char.name}'s Hiss Warm-Up`;
   renderWarmupStars(0);
   micEngine.setMode('warmup');
   if (!warmupGame) {
     warmupGame = new WarmupBubbleGame($('warmup-canvas'), {
       soundFX,
       onStarEarned: (count) => {
-        lastWarmupStars = count;
         renderWarmupStars(count);
       },
       onComplete: () => {
@@ -646,21 +953,90 @@ function startWarmup() {
       },
     });
   }
+  warmupGame.setCharacter(char);
   warmupGame.start();
 }
 
-function renderHatsCloset() {
+function renderDressUpStudio() {
+  const char = getActiveCharacter();
   updateCoinCounters();
-  $('hats-preview').innerHTML = renderSammySVG({ hat: appState.equippedHat, mood: 'happy' });
-  $('hats-grid').innerHTML = HATS.map((h) => {
-    const unlocked = appState.totalCoins >= h.cost;
-    const equipped = appState.equippedHat === h.id;
+
+  // Studio buddy selector pills
+  const pillsEl = $('studio-buddy-pills');
+  pillsEl.innerHTML = CHARACTERS.map((c) => {
+    const active = c.id === char.id;
     return `
-      <button type="button" class="hat-tile ${unlocked ? '' : 'locked'} ${equipped ? 'equipped' : ''}" data-hat="${h.id}" ${unlocked ? '' : 'disabled'}>
-        ${renderSammySVG({ hat: h.id, mood: 'happy' })}
-        <span class="hat-name">${h.name}</span>
+      <button type="button" class="studio-buddy-pill ${active ? 'active' : ''}" data-studio-buddy="${c.id}"
+        role="tab" aria-selected="${active}"
+        style="--char-color:${c.color}; --char-bg:${c.bg}; --char-border:${c.border}; --char-dark:${c.dark};">
+        <span class="pill-color-dot" aria-hidden="true"></span>
+        <span>${c.name}</span>
+      </button>
+    `;
+  }).join('');
+  pillsEl.querySelectorAll('.studio-buddy-pill').forEach((btn) => {
+    btn.addEventListener('click', () => selectCharacter(btn.dataset.studioBuddy));
+  });
+
+  // Preview stage
+  $('hats-preview').innerHTML = renderActiveSVG('happy');
+  $('studio-buddy-name').textContent = char.name;
+  $('studio-buddy-title').textContent = char.title;
+  $('studio-buddy-tagline').textContent = char.tagline;
+
+  // Next Unlock Progress Bar
+  const next = getNextUnlock(appState.totalCoins);
+  const progressLabel = $('unlock-progress-label');
+  const progressMeta = $('unlock-progress-meta');
+  const progressFill = $('unlock-progress-fill');
+  const totalUnlockables = getAllUnlockableItems().length;
+  if (!next) {
+    progressLabel.textContent = `All ${totalUnlockables} treasures unlocked!`;
+    progressMeta.textContent = `${totalUnlockables}/${totalUnlockables}`;
+    progressFill.style.width = '100%';
+  } else {
+    progressLabel.textContent = `Next: ${next.item.name}`;
+    progressMeta.textContent = `${next.remaining} coins to go (${next.item.cost} total)`;
+    progressFill.style.width = `${next.progressPct}%`;
+  }
+
+  // 3 Category Tabs with X/Y unlocked counters (excluding 'none')
+  const tabsEl = $('studio-tabs');
+  tabsEl.innerHTML = ACCESSORY_SLOTS.map((slot) => {
+    const list = (ACCESSORIES[slot.id] || []).filter((item) => item.id !== 'none');
+    const unlockedInSlot = list.filter((item) => appState.totalCoins >= item.cost).length;
+    const active = slot.id === activeStudioTab;
+    return `
+      <button type="button" class="studio-tab ${active ? 'active' : ''}" data-slot-tab="${slot.id}"
+        role="tab" aria-selected="${active}">
+        <span>${slot.label}</span>
+        <span class="tab-count">${unlockedInSlot}/${list.length}</span>
+      </button>
+    `;
+  }).join('');
+  tabsEl.querySelectorAll('.studio-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeStudioTab = btn.dataset.slotTab;
+      soundFX.playButton();
+      renderDressUpStudio();
+    });
+  });
+
+  // Tile grid: preview each item directly on the active buddy with the other 2 slots preserved
+  const items = ACCESSORIES[activeStudioTab] || [];
+  $('hats-grid').innerHTML = items.map((item) => {
+    const unlocked = appState.totalCoins >= item.cost;
+    const equipped = appState.equipped[activeStudioTab] === item.id;
+    const previewOverrides = { [activeStudioTab]: item.id };
+    return `
+      <button type="button" class="hat-tile ${unlocked ? '' : 'locked'} ${equipped ? 'equipped' : ''}"
+        data-slot="${activeStudioTab}" data-item="${item.id}" ${unlocked ? '' : 'disabled'}>
+        ${unlocked ? '' : `<span class="lock-pill">🔒 ${item.cost}</span>`}
+        ${renderActiveSVG('happy', previewOverrides)}
+        <span class="hat-name">${item.name}</span>
+        <span class="hat-desc">${item.desc}</span>
         <span class="hat-cost ${unlocked ? 'owned' : ''}">
-          ${equipped ? 'Wearing!' : unlocked ? 'Unlocked' : `Need ${h.cost} coins`}
+          ${equipped ? 'Wearing!' : unlocked ? 'Tap to wear' : `Need ${item.cost} coins`}
         </span>
       </button>
     `;
@@ -668,13 +1044,50 @@ function renderHatsCloset() {
 
   $('hats-grid').querySelectorAll('.hat-tile:not(.locked)').forEach((btn) => {
     btn.addEventListener('click', () => {
-      appState.equippedHat = btn.dataset.hat;
+      const slot = btn.dataset.slot;
+      const itemId = btn.dataset.item;
+      appState.equipped[slot] = itemId;
       saveState();
       soundFX.playButton();
-      refreshAllSammySlots();
-      renderHatsCloset();
+      refreshAllCharacterSlots();
+      updateHomeHeroCopy();
+      renderBuddyPickerStrip();
+      renderDressUpStudio();
     });
   });
+}
+
+function surpriseMixOutfit() {
+  const next = { ...DEFAULT_EQUIPPED };
+  for (const slot of ['hat', 'eyewear', 'outfit']) {
+    const unlockedReal = (ACCESSORIES[slot] || []).filter(
+      (item) => item.id !== 'none' && appState.totalCoins >= item.cost
+    );
+    if (unlockedReal.length > 0) {
+      next[slot] = pickRandom(unlockedReal).id;
+    } else {
+      next[slot] = 'none';
+    }
+  }
+  appState.equipped = next;
+  saveState();
+  soundFX.playCoinDrop(2);
+  refreshAllCharacterSlots();
+  updateHomeHeroCopy();
+  renderBuddyPickerStrip();
+  renderDressUpStudio();
+  const hasAny = next.hat !== 'none' || next.eyewear !== 'none' || next.outfit !== 'none';
+  showToast(hasAny ? 'Ta-da! Surprise outfit!' : 'Earn 10 coins to unlock your first treasure!');
+}
+
+function takeOffAllOutfit() {
+  appState.equipped = { ...DEFAULT_EQUIPPED };
+  saveState();
+  soundFX.playButton();
+  refreshAllCharacterSlots();
+  updateHomeHeroCopy();
+  renderBuddyPickerStrip();
+  renderDressUpStudio();
 }
 
 function syncSettingsUI() {
@@ -712,10 +1125,31 @@ function bindSegmented(id, key, isNumber = false) {
 
 // ==================== EVENTS ====================
 function bindEvents() {
+  // Resume audio contexts cleanly on user pointer interaction / visibility return
+  document.addEventListener('pointerdown', resumeAudioContexts, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      resumeAudioContexts();
+      syncWakeLock();
+    }
+  });
+
   $('btn-open-guide').addEventListener('click', () => { soundFX.playButton(); openModal('modal-guide'); });
   $('btn-snake-tip').addEventListener('click', () => { soundFX.playButton(); openModal('modal-guide'); });
   $('btn-open-warmup').addEventListener('click', () => { soundFX.playButton(); openModal('modal-warmup'); });
   $('btn-open-hats').addEventListener('click', () => { soundFX.playButton(); openModal('modal-hats'); });
+  $('btn-hero-dressup').addEventListener('click', () => { soundFX.playButton(); openModal('modal-hats'); });
+  $('home-sammy-slot').addEventListener('click', () => { soundFX.playButton(); openModal('modal-hats'); });
+  $('home-sammy-slot').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      soundFX.playButton();
+      openModal('modal-hats');
+    }
+  });
+  $('btn-surprise-mix').addEventListener('click', surpriseMixOutfit);
+  $('btn-take-off-all').addEventListener('click', takeOffAllOutfit);
+
   $('btn-wand-hats').addEventListener('click', () => {
     soundFX.playButton();
     $('wand-done-overlay').classList.add('hidden');
@@ -738,7 +1172,6 @@ function bindEvents() {
     btn.addEventListener('click', () => { soundFX.playButton(); closeModal(btn.dataset.closeModal); });
   });
 
-  // Close drawer/modals on backdrop click
   ['modal-guide', 'modal-warmup', 'modal-hats', 'drawer-settings'].forEach((id) => {
     $(id).addEventListener('click', (ev) => {
       if (ev.target === $(id)) closeModal(id);
@@ -780,6 +1213,13 @@ function bindEvents() {
   $('btn-skip-word').addEventListener('click', skipWord);
 
   // Settings
+  $('select-mic-device').addEventListener('change', async (e) => {
+    const val = e.target.value || '';
+    appState.settings.micDeviceId = val;
+    saveState();
+    await micEngine.setDeviceId(val);
+    showToast('Microphone updated.');
+  });
   bindSegmented('seg-mode', 'mode');
   bindSegmented('seg-sensitivity', 'sensitivity');
   bindSegmented('seg-coins', 'coinsPerWord', true);
@@ -807,7 +1247,6 @@ function bindEvents() {
     if (!micEngine.running) {
       const res = await micEngine.start();
       if (!res.ok) return;
-      // Wait briefly for quiet room floor calibration before starting Step 1
       await new Promise((r) => setTimeout(r, 850));
     }
     tuneState = { step: 'crisp', crispSample: null, wetSample: null };
@@ -827,18 +1266,22 @@ function bindEvents() {
     showToast('Custom mic tuning cleared.');
   });
   $('btn-reset-progress').addEventListener('click', () => {
-    if (!confirm('Reset all saved coins, word stars, and unlocked hats?')) return;
+    if (!confirm('Reset all saved coins, word stars, and unlocked outfits?')) return;
     appState.totalCoins = 0;
-    appState.equippedHat = 'none';
+    appState.equipped = { ...DEFAULT_EQUIPPED };
+    appState.seenUnlockCount = 0;
     appState.wordMastery = {};
     saveState();
     renderHome();
+    if (!$('modal-hats').classList.contains('hidden')) {
+      renderDressUpStudio();
+    }
     showToast('Progress reset.');
   });
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (ev) => {
-    if (ev.target.tagName === 'INPUT') return;
+    if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
     const warmupOpen = !$('modal-warmup').classList.contains('hidden');
     if (ev.code === 'Space') {
       if (warmupOpen) {

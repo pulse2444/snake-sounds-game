@@ -1,0 +1,391 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import https from 'node:https';
+import tls from 'node:tls';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import {
+  CHARACTERS,
+  ACCESSORY_SLOTS,
+  ACCESSORIES,
+  HATS,
+  getCharacterById,
+  getAccessoryById,
+  getAllUnlockableItems,
+  getNewlyUnlockedItems,
+  getNextUnlock,
+  migrateEquippedFromLegacy,
+  renderCharacterSVG,
+} from '../js/characters.js';
+import { renderSammySVG } from '../js/sammy.js';
+import {
+  DECKS,
+  WORDS,
+  PRAISE_PHRASES,
+  GENTLE_HINTS,
+  formatCharacterText,
+} from '../js/words.js';
+import {
+  analyzeSpectrumFrame,
+  analyzeUtterance,
+  computeCustomCalibration,
+} from '../js/audio-engine.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+function makeSyntheticSpectrum({ voiceDb = -80, wetDb = -80, crispDb = -80, upperDb = -80, noiseDb = -95 } = {}, sampleRate = 48000, fftSize = 1024) {
+  const bins = fftSize / 2;
+  const binHz = sampleRate / fftSize;
+  const arr = new Float32Array(bins);
+  arr.fill(noiseDb);
+  for (let i = 0; i < bins; i++) {
+    const hz = i * binHz;
+    if (hz >= 150 && hz <= 1400) arr[i] = voiceDb;
+    else if (hz >= 1800 && hz <= 4100) arr[i] = wetDb;
+    else if (hz >= 4500 && hz < 5500) arr[i] = crispDb;
+    else if (hz >= 5500 && hz <= 10500) arr[i] = upperDb;
+  }
+  return arr;
+}
+
+function httpGet(url) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({
+        status: res.statusCode,
+        headers: res.headers,
+        body: Buffer.concat(chunks),
+      }));
+    });
+    req.on('error', reject);
+  });
+}
+
+function waitForServerReady(proc, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`Server did not start within ${timeoutMs}ms.\nstdout: ${stdout}\nstderr: ${stderr}`));
+    }, timeoutMs);
+
+    const onData = (chunk) => {
+      stdout += chunk.toString('utf8');
+      if (stdout.includes('http://localhost:') || stdout.includes('127.0.0.1:')) {
+        cleanup();
+        resolve({ stdout, stderr });
+      }
+    };
+    const onErr = (chunk) => {
+      stderr += chunk.toString('utf8');
+    };
+    const onExit = (code) => {
+      cleanup();
+      reject(new Error(`Server exited early with code ${code}.\nstdout: ${stdout}\nstderr: ${stderr}`));
+    };
+    const cleanup = () => {
+      clearTimeout(timer);
+      proc.stdout.off('data', onData);
+      proc.stderr.off('data', onErr);
+      proc.off('exit', onExit);
+    };
+
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', onErr);
+    proc.on('exit', onExit);
+  });
+}
+
+test('character catalog & accessory matrix invariants', () => {
+  assert.equal(CHARACTERS.length, 6);
+  const expectedIds = ['sammy', 'sunny', 'sparky', 'socks', 'splash', 'scoot'];
+  assert.deepEqual(CHARACTERS.map((c) => c.id), expectedIds);
+  for (const c of CHARACTERS) {
+    assert.equal(c.cost, 0);
+    assert.ok(c.palette && c.anchors?.hat && c.anchors?.eyes && c.anchors?.neck && c.anchors?.body && c.anchors?.helmet);
+  }
+  assert.equal(getCharacterById('nonexistent').id, 'sammy');
+
+  assert.equal(ACCESSORY_SLOTS.length, 3);
+  assert.equal(ACCESSORIES.hat.length, 9);
+  assert.equal(ACCESSORIES.eyewear.length, 6);
+  assert.equal(ACCESSORIES.outfit.length, 9);
+  assert.strictEqual(HATS, ACCESSORIES.hat);
+  assert.equal(getAccessoryById('hat', 'missing').id, 'none');
+  assert.equal(getAccessoryById('eyewear', 'missing').id, 'none');
+  assert.equal(getAccessoryById('outfit', 'missing').id, 'none');
+
+  const unlockables = getAllUnlockableItems();
+  assert.equal(unlockables.length, 21);
+  for (let i = 1; i < unlockables.length; i++) {
+    assert.ok(unlockables[i].cost >= unlockables[i - 1].cost, 'unlockables must be sorted ascending by cost');
+  }
+});
+
+test('all 6 characters × 5 moods × all 21 unlockables (+ none defaults) render valid unique SVG', () => {
+  const moods = ['happy', 'listen', 'cheer', 'celebrate', 'nudge'];
+  const unlockables = getAllUnlockableItems();
+  const seenGradIds = new Set();
+
+  const configs = [
+    { hat: 'none', eyewear: 'none', outfit: 'none' },
+    ...unlockables.map((item) => ({
+      hat: item.slot === 'hat' ? item.id : 'none',
+      eyewear: item.slot === 'eyewear' ? item.id : 'none',
+      outfit: item.slot === 'outfit' ? item.id : 'none',
+    })),
+  ];
+
+  let renderCount = 0;
+  for (const char of CHARACTERS) {
+    for (const mood of moods) {
+      for (const cfg of configs) {
+        const svg = renderCharacterSVG({ character: char.id, mood, ...cfg }).trim();
+        renderCount++;
+        assert.match(svg, /^<svg\b[^>]*viewBox="0 0 200 220"/, `Missing viewBox for ${char.id}/${mood}/${JSON.stringify(cfg)}`);
+        assert.ok(svg.includes('</svg>'), 'Missing closing </svg>');
+        assert.ok(svg.includes('sammy-head'), `Missing .sammy-head for ${char.id}`);
+        assert.ok(svg.includes('sammy-sparkles'), `Missing .sammy-sparkles for ${char.id}`);
+        assert.ok(svg.includes(`sammy-mood-${mood}`), `Missing mood class for ${mood}`);
+        assert.ok(svg.includes(`char-${char.id}`), `Missing char class for ${char.id}`);
+        assert.ok(!svg.includes('undefined'), `SVG contains "undefined" for ${char.id}/${mood}/${JSON.stringify(cfg)}`);
+        assert.ok(!svg.includes('NaN'), `SVG contains "NaN" for ${char.id}/${mood}/${JSON.stringify(cfg)}`);
+
+        // Every gradient/clip id defined in consecutive renders must be globally unique
+        const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+        assert.ok(ids.length > 0, `Expected at least one unique gradient/element ID for ${char.id}`);
+        for (const id of ids) {
+          assert.ok(!seenGradIds.has(id), `Duplicate SVG id "${id}" across renders`);
+          seenGradIds.add(id);
+        }
+      }
+    }
+  }
+  assert.equal(renderCount, 6 * 5 * 22);
+
+  // Verify legacy wrapper routes sunglasses and cape cleanly
+  const wrapped = renderSammySVG({ hat: 'sunglasses', mood: 'cheer' });
+  assert.ok(wrapped.includes('viewBox="0 0 200 220"') && !wrapped.includes('NaN') && !wrapped.includes('undefined'));
+  const wrappedCape = renderSammySVG({ hat: 'cape', mood: 'happy' });
+  assert.ok(wrappedCape.includes('viewBox="0 0 200 220"') && !wrappedCape.includes('NaN') && !wrappedCape.includes('undefined'));
+});
+
+test('migrateEquippedFromLegacy handles v1 legacy saves and v2 passthrough', () => {
+  assert.deepEqual(
+    migrateEquippedFromLegacy({ equippedHat: 'none' }),
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'none' } },
+  );
+  assert.deepEqual(
+    migrateEquippedFromLegacy({ equippedHat: 'crown' }),
+    { selectedCharacter: 'sammy', equipped: { hat: 'crown', eyewear: 'none', outfit: 'none' } },
+  );
+  assert.deepEqual(
+    migrateEquippedFromLegacy({ equippedHat: 'sunglasses' }),
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'sunglasses', outfit: 'none' } },
+  );
+  assert.deepEqual(
+    migrateEquippedFromLegacy({ equippedHat: 'cape' }),
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'cape' } },
+  );
+  assert.deepEqual(
+    migrateEquippedFromLegacy({ equippedHat: 'not-a-real-item' }),
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'none', outfit: 'none' } },
+  );
+  assert.deepEqual(
+    migrateEquippedFromLegacy({
+      selectedCharacter: 'sparky',
+      equipped: { hat: 'wizard', eyewear: 'starShades', outfit: 'jetpack' },
+    }),
+    { selectedCharacter: 'sparky', equipped: { hat: 'wizard', eyewear: 'starShades', outfit: 'jetpack' } },
+  );
+  assert.deepEqual(
+    migrateEquippedFromLegacy({
+      selectedCharacter: 'unknown-buddy',
+      equipped: { hat: 'bad', eyewear: 'heroMask', outfit: 'bad' },
+    }),
+    { selectedCharacter: 'sammy', equipped: { hat: 'none', eyewear: 'heroMask', outfit: 'none' } },
+  );
+});
+
+test('unlock progression helpers and formatCharacterText', () => {
+  assert.equal(DECKS.length, 4);
+  assert.equal(WORDS.length, 27);
+
+  const first = getNextUnlock(0);
+  assert.ok(first && first.item.cost === 10 && first.remaining === 10 && first.progressPct === 0);
+
+  const mid = getNextUnlock(12);
+  assert.ok(mid && mid.item.cost === 15 && mid.remaining === 3 && mid.progressPct >= 0 && mid.progressPct <= 100);
+
+  assert.equal(getNextUnlock(200), null);
+  assert.equal(getNextUnlock(500), null);
+
+  const unlocked = getNewlyUnlockedItems(0, 30);
+  assert.deepEqual(unlocked.map((i) => i.id), ['bowtie', 'party', 'scarf', 'propeller', 'sunglasses']);
+  assert.deepEqual(getNewlyUnlockedItems(30, 30), []);
+
+  assert.ok(PRAISE_PHRASES.some((p) => p.includes('{name}')));
+  assert.ok(Object.values(GENTLE_HINTS).flat().some((p) => p.includes('{name}')));
+  assert.equal(formatCharacterText('Yay! {name} loves that!', 'Sparky'), 'Yay! Sparky loves that!');
+  assert.equal(formatCharacterText('Go {name} go {name}!'), 'Go Sammy go Sammy!');
+});
+
+test('audio DSP: analyzeSpectrumFrame, analyzeUtterance, and computeCustomCalibration', () => {
+  const floor = { eVoice: 1e-8, eWet: 1e-8, eCrisp: 1e-8 };
+
+  const crispSpec = makeSyntheticSpectrum({ voiceDb: -78, wetDb: -74, crispDb: -56, upperDb: -55 });
+  const wetSpec = makeSyntheticSpectrum({ voiceDb: -78, wetDb: -55, crispDb: -72, upperDb: -75 });
+  const noiseSpec = makeSyntheticSpectrum({ voiceDb: -86, wetDb: -86, crispDb: -86, upperDb: -86 });
+
+  const crispFrame = analyzeSpectrumFrame(crispSpec, 48000, 1024, floor, 'balanced');
+  const wetFrame = analyzeSpectrumFrame(wetSpec, 48000, 1024, floor, 'balanced');
+  const noiseFrame = analyzeSpectrumFrame(noiseSpec, 48000, 1024, floor, 'balanced');
+
+  assert.equal(crispFrame.isCrispS, true);
+  assert.ok(crispFrame.centroidHz >= 5000);
+  assert.ok(crispFrame.crispVsWetDb > 5);
+
+  assert.equal(wetFrame.isCrispS, false);
+  assert.equal(wetFrame.isSideAir, true);
+  assert.ok(wetFrame.crispVsWetDb < 0);
+
+  assert.equal(noiseFrame.isFricativeCandidate, false);
+  assert.equal(noiseFrame.isSpeech, false);
+
+  const vowelFrame = analyzeSpectrumFrame(
+    makeSyntheticSpectrum({ voiceDb: -55, wetDb: -80, crispDb: -82, upperDb: -84 }),
+    48000,
+    1024,
+    floor,
+    'balanced',
+  );
+
+  // Build utterance sequences: 8 crisp frames + 8 vowel frames
+  const crispRes = analyzeUtterance([
+    ...Array(8).fill(crispFrame),
+    ...Array(8).fill(vowelFrame),
+  ], { sensitivity: 'balanced', targetPosition: 'initial' });
+  assert.equal(crispRes.verdict, 'crisp');
+  assert.ok(crispRes.clarityScore >= 68);
+
+  const wetRes = analyzeUtterance([
+    ...Array(8).fill(wetFrame),
+    ...Array(8).fill(vowelFrame),
+  ], { sensitivity: 'balanced', targetPosition: 'initial' });
+  assert.equal(wetRes.verdict, 'wet');
+
+  const softRes = analyzeUtterance(Array(14).fill(vowelFrame), { sensitivity: 'balanced' });
+  assert.equal(softRes.verdict, 'soft');
+
+  const noiseRes = analyzeUtterance(Array(12).fill(noiseFrame), { sensitivity: 'balanced' });
+  assert.equal(noiseRes.verdict, 'noise');
+
+  const cal = computeCustomCalibration(crispRes, wetRes);
+  assert.equal(cal.ok, true);
+  assert.equal(cal.quality, 'great');
+  assert.ok(cal.centroidCutoff > wetRes.coreCentroidHz && cal.centroidCutoff < crispRes.coreCentroidHz);
+  assert.equal(computeCustomCalibration(null, wetRes).ok, false);
+});
+
+test('live server.mjs serves HTTP assets, /api/lan-info, and valid HTTPS X.509 cert', async () => {
+  const HTTP_PORT = 18765;
+  const HTTPS_PORT = 18443;
+  const proc = spawn(process.execPath, ['server.mjs'], {
+    cwd: ROOT_DIR,
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(HTTP_PORT),
+      HTTPS_PORT: String(HTTPS_PORT),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    await waitForServerReady(proc);
+
+    for (const reqPath of [
+      '/index.html',
+      '/manifest.json',
+      '/js/characters.js',
+      '/js/app.js',
+      '/assets/cards/sun.png',
+    ]) {
+      const res = await httpGet(`http://127.0.0.1:${HTTP_PORT}${reqPath}`);
+      assert.equal(res.status, 200, `Expected HTTP 200 for ${reqPath}, got ${res.status}`);
+      assert.ok(res.body.length > 0, `Empty body for ${reqPath}`);
+    }
+
+    const lanRes = await httpGet(`http://127.0.0.1:${HTTP_PORT}/api/lan-info`);
+    assert.equal(lanRes.status, 200);
+    const lanInfo = JSON.parse(lanRes.body.toString('utf8'));
+    assert.equal(lanInfo.port, HTTP_PORT);
+    assert.equal(lanInfo.httpsPort, HTTPS_PORT);
+    assert.ok(Array.isArray(lanInfo.lanIps));
+    assert.ok(Array.isArray(lanInfo.httpUrls));
+    assert.ok(Array.isArray(lanInfo.httpsUrls));
+
+    // Verify HTTPS TLS handshake and inspect X.509 certificate SANs
+    const peerCertRaw = await new Promise((resolve, reject) => {
+      const req = https.get(
+        {
+          hostname: '127.0.0.1',
+          port: HTTPS_PORT,
+          path: '/api/lan-info',
+          rejectUnauthorized: false,
+        },
+        (res) => {
+          const chunks = [];
+          const cert = res.socket.getPeerCertificate(true);
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            assert.equal(res.statusCode, 200);
+            resolve({ cert, body: Buffer.concat(chunks).toString('utf8') });
+          });
+        },
+      );
+      req.on('error', reject);
+    });
+
+    assert.ok(peerCertRaw.cert && peerCertRaw.cert.raw, 'Expected peer certificate raw DER bytes');
+    const x509 = new crypto.X509Certificate(peerCertRaw.cert.raw);
+    const san = x509.subjectAltName || '';
+    assert.ok(san.includes('DNS:localhost'), `SAN missing DNS:localhost — got: ${san}`);
+    assert.ok(san.includes('IP Address:127.0.0.1'), `SAN missing IP Address:127.0.0.1 — got: ${san}`);
+
+    // Verify TLS socket connects directly too
+    await new Promise((resolve, reject) => {
+      const sock = tls.connect(
+        { host: 'localhost', port: HTTPS_PORT, servername: 'localhost', rejectUnauthorized: false },
+        () => {
+          const ok = sock.authorized || sock.getPeerX509Certificate() instanceof crypto.X509Certificate;
+          sock.end();
+          assert.ok(ok);
+          resolve();
+        },
+      );
+      sock.on('error', reject);
+    });
+  } finally {
+    proc.kill('SIGTERM');
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        try { proc.kill('SIGKILL'); } catch {}
+        resolve();
+      }, 2000);
+      proc.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+});

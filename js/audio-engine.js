@@ -405,6 +405,7 @@ export class SnakeMicEngine {
     onCalibration = () => {},
     onMicTuneResult = () => {},
     onStateChange = () => {},
+    deviceId = '',
   } = {}) {
     this.onFrame = onFrame;
     this.onUtteranceResult = onUtteranceResult;
@@ -414,6 +415,7 @@ export class SnakeMicEngine {
     this.onMicTuneResult = onMicTuneResult;
     this.onStateChange = onStateChange;
 
+    this.deviceId = deviceId || '';
     this.audioCtx = null;
     this.stream = null;
     this.source = null;
@@ -468,19 +470,59 @@ export class SnakeMicEngine {
     this._resetUtterance();
   }
 
+  async listMicrophones() {
+    if (!navigator?.mediaDevices?.enumerateDevices) return [];
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter((d) => d.kind === 'audioinput');
+      return inputs.map((d, idx) => ({
+        deviceId: d.deviceId,
+        label: d.label || `Microphone ${idx + 1}`,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async setDeviceId(deviceId) {
+    const next = deviceId || '';
+    const changed = this.deviceId !== next;
+    this.deviceId = next;
+    if (this.running && changed) {
+      this.stop();
+      return this.start();
+    }
+    return { ok: true };
+  }
+
+  resumeIfSuspended() {
+    if (this.audioCtx && (this.audioCtx.state === 'suspended' || this.audioCtx.state === 'interrupted')) {
+      return this.audioCtx.resume().catch(() => {});
+    }
+    return Promise.resolve();
+  }
+
   getMicInfo() {
+    const isSecureContext = typeof window !== 'undefined' ? Boolean(window.isSecureContext) : true;
     if (!this.running || !this.audioCtx) {
       return {
         sampleRate: 0,
         nyquistHz: 0,
         quality: 'off',
         label: 'Mic Off',
-        detail: 'Turn on the mic to check quality and sample rate.',
+        detail: isSecureContext
+          ? 'Turn on the mic to check quality and sample rate.'
+          : 'Microphone needs HTTPS on tablets/phones (or localhost on PC).',
+        isSecureContext,
+        deviceId: this.deviceId || '',
+        deviceLabel: '',
       };
     }
     const sampleRate = this.audioCtx.sampleRate || 48000;
     const nyquistHz = Math.round(sampleRate / 2);
-    const trackLabel = this.stream?.getAudioTracks?.()[0]?.label || 'Default microphone';
+    const track = this.stream?.getAudioTracks?.()[0] || null;
+    const trackLabel = track?.label || 'Default microphone';
+    const deviceId = track?.getSettings?.()?.deviceId || this.deviceId || '';
     if (sampleRate >= 44100) {
       return {
         sampleRate,
@@ -488,6 +530,9 @@ export class SnakeMicEngine {
         quality: 'great',
         label: `${Math.round(sampleRate / 1000)} kHz High-Detail`,
         detail: `${trackLabel} — great for separating crisp vs. wet /s/!`,
+        isSecureContext,
+        deviceId,
+        deviceLabel: trackLabel,
       };
     }
     if (sampleRate >= 24000) {
@@ -497,6 +542,9 @@ export class SnakeMicEngine {
         quality: 'okay',
         label: `${Math.round(sampleRate / 1000)} kHz Standard`,
         detail: `${trackLabel} — usable, moving closer helps crispness detection.`,
+        isSecureContext,
+        deviceId,
+        deviceLabel: trackLabel,
       };
     }
     return {
@@ -505,6 +553,9 @@ export class SnakeMicEngine {
       quality: 'low',
       label: `${Math.round(sampleRate / 1000)} kHz Low-Bandwidth`,
       detail: `${trackLabel} — likely Bluetooth Hands-Free. Switch to laptop/USB mic for crisp /s/!`,
+      isSecureContext,
+      deviceId,
+      deviceLabel: trackLabel,
     };
   }
 
@@ -522,20 +573,39 @@ export class SnakeMicEngine {
 
   async start() {
     if (this.running) return { ok: true };
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      const msg = 'Microphone needs HTTPS on tablets/phones. Open the https://...:8443 link shown in Parent Controls (or localhost on PC).';
+      this.onStateChange({ running: false, error: msg, micInfo: this.getMicInfo() });
+      return { ok: false, error: msg };
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
-      return { ok: false, error: 'Microphone is not supported in this browser.' };
+      const msg = 'Microphone is not supported in this browser.';
+      this.onStateChange({ running: false, error: msg, micInfo: this.getMicInfo() });
+      return { ok: false, error: msg };
     }
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: true,
-        },
-      });
+      const audioConstraints = {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: true,
+        channelCount: 1,
+        sampleRate: { ideal: 48000 },
+        ...(this.deviceId ? { deviceId: { exact: this.deviceId } } : {}),
+      };
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      } catch (constraintErr) {
+        if (constraintErr?.name === 'OverconstrainedError' || constraintErr?.name === 'NotFoundError') {
+          this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw constraintErr;
+        }
+      }
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.audioCtx = new AudioCtx();
-      if (this.audioCtx.state === 'suspended') await this.audioCtx.resume();
+      if (this.audioCtx.state === 'suspended' || this.audioCtx.state === 'interrupted') {
+        await this.audioCtx.resume();
+      }
 
       this.source = this.audioCtx.createMediaStreamSource(this.stream);
       this.analyser = this.audioCtx.createAnalyser();
@@ -719,10 +789,17 @@ export class SoundFX {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  resumeIfSuspended() {
+    if (this.ctx && (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted')) {
+      return this.ctx.resume().catch(() => {});
+    }
+    return Promise.resolve();
   }
 
   _tone(freq, start, dur, type = 'sine', gain = 0.14, slideTo = null) {
@@ -803,6 +880,19 @@ export class SoundFX {
     if (!ctx) return;
     const t = ctx.currentTime;
     this._tone(380, t, 0.08, 'sine', 0.11, 920);
+  }
+
+  playUnlock() {
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((f, i) => {
+      this._tone(f, t + i * 0.055, 0.34, i % 2 === 0 ? 'triangle' : 'sine', 0.11);
+    });
+    this._tone(1046.5, t + 0.34, 0.55, 'sine', 0.12);
+    this._tone(1567.98, t + 0.36, 0.55, 'triangle', 0.09);
+    this._tone(2093.0, t + 0.4, 0.45, 'sine', 0.06);
   }
 
   speak(text, { micEngine = null, rate = 0.92, pitch = 1.08 } = {}) {
