@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sammy's Snake Sounds</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2310b981'/%3E%3Ctext x='32' y='44' font-family='sans-serif' font-size='38' font-weight='900' fill='%23fff' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== HOME SCREEN ==================== -->
+    <section id="view-home" class="view active" aria-label="Home">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span class="brand-title">Sammy's Snake Sounds</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-open-hats" class="pill-btn pill-gold" type="button">
+            <span class="coin-glyph">●</span>
+            <span id="home-total-coins">0</span> Coins
+            <span class="pill-sub">Sammy's Hats</span>
+          </button>
+          <button class="icon-btn" data-open-settings type="button" title="Parent Controls" aria-label="Parent Controls">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="home-main">
+        <div class="hero-card">
+          <div id="home-sammy-slot" class="sammy-hero"></div>
+          <div class="hero-copy">
+            <h1>Let's Practice Our <span class="s-glow">Snake Sound!</span></h1>
+            <p class="hero-sub">
+              Hide your tongue behind your bottom teeth and send the air straight out the <strong>CENTER</strong> — earn <strong>5 shiny coins</strong> on each card, then scoop them all up with the <strong>Magnetic Wand!</strong>
+            </p>
+            <div class="hero-btns">
+              <button id="btn-open-guide" class="big-btn btn-sky" type="button">
+                How to Make the Snake Sound
+              </button>
+              <button id="btn-open-warmup" class="big-btn btn-mint" type="button">
+                Snake Hiss Warm-Up
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <h2 class="section-heading">Pick Your Word Cards</h2>
+        <div id="deck-grid" class="deck-grid"></div>
+      </main>
+    </section>
+
+    <!-- ==================== PRACTICE SCREEN ==================== -->
+    <section id="view-practice" class="view" aria-label="Practice">
+      <header class="topbar">
+        <button id="btn-practice-home" class="pill-btn pill-soft" type="button">
+          ← Home
+        </button>
+
+        <div id="round-strip" class="round-strip" aria-label="Round words progress"></div>
+
+        <div class="topbar-actions">
+          <div class="pill-btn pill-gold static-pill">
+            <span class="coin-glyph">●</span>
+            <span id="practice-total-coins">0</span>
+          </div>
+          <button class="icon-btn" data-open-settings type="button" title="Parent Controls" aria-label="Parent Controls">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="practice-main">
+        <!-- Jumbo Word Card -->
+        <div class="word-stage">
+          <div id="word-card" class="jumbo-card">
+            <div class="card-top-row">
+              <span id="card-deck-badge" class="deck-chip">Start /s/</span>
+              <button id="btn-hear-word" class="hear-btn" type="button" title="Hear this word">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                Hear Word
+              </button>
+            </div>
+
+            <div class="card-art-wrap">
+              <img id="card-img" src="assets/cards/sun.png" alt="Word illustration" class="card-art" />
+            </div>
+
+            <div id="card-word" class="card-word"></div>
+            <p id="card-cue" class="card-cue"></p>
+
+            <div id="coin-slots" class="coin-slots" aria-label="Coins earned on this word"></div>
+          </div>
+        </div>
+
+        <!-- Sammy + Instant Word Clarity Gauge Side Panel -->
+        <aside class="sammy-panel">
+          <div id="speech-bubble" class="speech-bubble">
+            Say the word naturally — Sammy listens for a crisp S!
+          </div>
+          <div id="practice-sammy-slot" class="sammy-side"></div>
+
+          <div id="clarity-card" class="clarity-card" aria-label="Word clarity meter">
+            <div class="clarity-head">
+              <span class="clarity-title">Sound Clarity</span>
+              <span id="clarity-live-dot" class="clarity-live-dot" title="Mic activity"></span>
+              <span id="clarity-badge" class="clarity-badge">Ready</span>
+            </div>
+            <div class="clarity-track">
+              <div class="clarity-zones" aria-hidden="true">
+                <span class="zone zone-soft"></span>
+                <span class="zone zone-wet"></span>
+                <span class="zone zone-crisp"></span>
+              </div>
+              <div id="clarity-marker" class="clarity-marker hidden"></div>
+            </div>
+            <div class="clarity-labels">
+              <span data-zone="soft">Soft</span>
+              <span data-zone="wet">Splashy</span>
+              <span data-zone="crisp">Crisp S!</span>
+            </div>
+          </div>
+
+          <div id="mic-feedback-hint" class="mic-hint"></div>
+        </aside>
+      </main>
+
+      <footer class="practice-bar">
+        <div class="bar-left">
+          <button id="btn-mic-toggle" class="mic-btn" type="button">
+            <span class="mic-dot"></span>
+            <span id="mic-btn-label">Tap to Start Mic</span>
+          </button>
+          <button id="btn-snake-tip" class="pill-btn pill-sky" type="button">
+            Snake Tip
+          </button>
+        </div>
+
+        <div class="bar-right" aria-label="Parent co-pilot controls">
+          <span class="parent-tag">Parent:</span>
+          <button id="btn-award-coin" class="big-btn btn-emerald award-btn" type="button">
+            ✓ Great S! <kbd>Space</kbd>
+          </button>
+          <button id="btn-undo-coin" class="pill-btn pill-soft" type="button" title="Undo last coin (Backspace)">
+            Undo
+          </button>
+          <button id="btn-skip-word" class="pill-btn pill-soft" type="button" title="Next word">
+            Skip →
+          </button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- ==================== MAGNETIC WAND REWARD SCREEN ==================== -->
+    <section id="view-wand" class="view wand-view" aria-label="Magnetic Wand Reward">
+      <div class="wand-topbar">
+        <button id="btn-wand-home" class="pill-btn pill-soft" type="button">← Home</button>
+        <button id="btn-wand-drop-fallback" class="pill-btn pill-gold hidden" type="button">
+          Open Treasure Chest!
+        </button>
+      </div>
+      <canvas id="wand-canvas" class="wand-canvas"></canvas>
+
+      <div id="wand-done-overlay" class="overlay-modal hidden">
+        <div class="modal-card celebration-card">
+          <div id="wand-sammy-slot" class="sammy-celebrate"></div>
+          <h2 id="wand-done-title">Treasure Collected!</h2>
+          <p id="wand-done-detail" class="modal-lead"></p>
+          <div id="wand-unlock-banner" class="unlock-banner hidden"></div>
+          <div class="modal-actions">
+            <button id="btn-play-more" class="big-btn btn-emerald" type="button">
+              Play More Words!
+            </button>
+            <button id="btn-wand-hats" class="big-btn btn-gold" type="button">
+              Sammy's Hats
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== GUIDE MODAL ==================== -->
+    <div id="modal-guide" class="overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+      <div class="modal-card guide-modal-card">
+        <button class="modal-close" data-close-modal="modal-guide" type="button" aria-label="Close">×</button>
+        <h2 id="guide-title">How to Make the Snake Sound</h2>
+        <div id="guide-svg-slot"></div>
+        <div class="guide-steps">
+          <div class="step-pill"><span>1</span> Gently close your smiling teeth</div>
+          <div class="step-pill"><span>2</span> Hide your tongue tip behind your bottom front teeth</div>
+          <div class="step-pill"><span>3</span> Point to the middle and push air out the CENTER: <strong>sssss!</strong></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-guide-to-warmup" class="big-btn btn-mint" type="button">Try Snake Hiss Warm-Up!</button>
+          <button class="big-btn btn-sky" data-close-modal="modal-guide" type="button">Got It!</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== WARM-UP MODAL ==================== -->
+    <div id="modal-warmup" class="overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="warmup-title">
+      <div class="modal-card warmup-modal-card">
+        <button class="modal-close" data-close-modal="modal-warmup" type="button" aria-label="Close">×</button>
+        <h2 id="warmup-title">Snake Hiss Warm-Up</h2>
+        <p class="modal-lead">Hold a long, shiny center <strong>"sssssss"</strong> to blow rainbow bubbles and earn 5 golden stars!</p>
+        <div id="warmup-stars" class="warmup-stars"></div>
+        <div class="warmup-canvas-wrap">
+          <canvas id="warmup-canvas" class="warmup-canvas"></canvas>
+        </div>
+        <div class="warmup-actions">
+          <button id="btn-warmup-mic" class="mic-btn" type="button">
+            <span class="mic-dot"></span>
+            <span id="warmup-mic-label">Turn On Mic</span>
+          </button>
+          <button id="btn-warmup-blow" class="big-btn btn-sky" type="button">
+            Blow a Bubble! <kbd>Space</kbd>
+          </button>
+          <button id="btn-warmup-done" class="big-btn btn-emerald" data-close-modal="modal-warmup" type="button">
+            Ready for Words!
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== HATS CLOSET MODAL ==================== -->
+    <div id="modal-hats" class="overlay-modal hidden" role="dialog" aria-modal="true" aria-labelledby="hats-title">
+      <div class="modal-card hats-modal-card">
+        <button class="modal-close" data-close-modal="modal-hats" type="button" aria-label="Close">×</button>
+        <h2 id="hats-title">Sammy's Hat Closet</h2>
+        <p class="modal-lead">You have <strong id="hats-coin-count">0</strong> shiny coins collected!</p>
+        <div id="hats-preview" class="hats-preview"></div>
+        <div id="hats-grid" class="hats-grid"></div>
+      </div>
+    </div>
+
+    <!-- ==================== PARENT CONTROLS DRAWER ==================== -->
+    <div id="drawer-settings" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <aside class="drawer-panel">
+        <div class="drawer-header">
+          <h2 id="settings-title">Parent Controls</h2>
+          <button class="modal-close" data-close-modal="drawer-settings" type="button" aria-label="Close">×</button>
+        </div>
+
+        <div class="setting-group">
+          <label class="setting-label">Listening Mode</label>
+          <div class="segmented" id="seg-mode">
+            <button type="button" data-value="practice">Smart Mic + Assist</button>
+            <button type="button" data-value="parentOnly">Parent-Only</button>
+          </div>
+          <p class="setting-help">Say words normally — no need to hold "ssss". You can press <kbd>Space</kbd> or click <strong>Great S!</strong> anytime.</p>
+        </div>
+
+        <div class="setting-group">
+          <label class="setting-label">Mic Sensitivity</label>
+          <div class="segmented" id="seg-sensitivity">
+            <button type="button" data-value="easy">Easy</button>
+            <button type="button" data-value="balanced">Balanced</button>
+            <button type="button" data-value="crisp">Crisp S</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-group">
+            <label class="setting-label">Coins per Word</label>
+            <div class="segmented" id="seg-coins">
+              <button type="button" data-value="3">3</button>
+              <button type="button" data-value="5">5</button>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label class="setting-label">Words per Wand</label>
+            <div class="segmented" id="seg-words">
+              <button type="button" data-value="2">2</button>
+              <button type="button" data-value="3">3</button>
+              <button type="button" data-value="4">4</button>
+              <button type="button" data-value="5">5</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-toggles">
+          <label class="toggle-row">
+            <span>Voice praise &amp; Hear Word (TTS)</span>
+            <input type="checkbox" id="chk-tts" checked />
+          </label>
+          <label class="toggle-row">
+            <span>Cheerful sound effects</span>
+            <input type="checkbox" id="chk-sfx" checked />
+          </label>
+        </div>
+
+        <!-- Mic Quality Check -->
+        <div id="mic-quality-card" class="mic-quality-card quality-off">
+          <div class="mic-quality-top">
+            <span class="mic-quality-dot"></span>
+            <strong id="mic-quality-label">Mic Off</strong>
+          </div>
+          <div id="mic-quality-detail" class="mic-quality-detail">Turn on the mic to check sample rate and crisp /s/ bandwidth.</div>
+        </div>
+
+        <!-- 2-Word Custom Mic Calibration -->
+        <div class="tune-card">
+          <div class="tune-head">
+            <span class="setting-label">Tune to Your Mic</span>
+            <button id="btn-tune-reset" class="tune-reset-link hidden" type="button">Reset</button>
+          </div>
+          <p id="tune-status" class="setting-help">Say 1 crisp <strong>sun</strong> and 1 wet/sloppy <strong>shun</strong> so the game adapts to your exact mic.</p>
+          <div class="tune-actions">
+            <button id="btn-tune-start" class="pill-btn pill-sky full-width" type="button">
+              Tune to Your Mic (2 Words)
+            </button>
+            <button id="btn-tune-cancel" class="pill-btn pill-soft hidden" type="button">
+              Cancel
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <button id="btn-recalibrate" class="pill-btn pill-soft full-width" type="button">
+            Recalibrate Quiet Room
+          </button>
+        </div>
+
+        <!-- Live acoustic debug meter -->
+        <div class="debug-box">
+          <div class="debug-head">
+            <span>Live Mic Meter</span>
+            <span id="dbg-centroid">0 Hz</span>
+          </div>
+          <div class="dbg-row">
+            <span>Voice / Low</span>
+            <div class="dbg-track"><div id="dbg-low" class="dbg-bar bar-low"></div></div>
+          </div>
+          <div class="dbg-row">
+            <span>Wet / Side</span>
+            <div class="dbg-track"><div id="dbg-mid" class="dbg-bar bar-mid"></div></div>
+          </div>
+          <div class="dbg-row">
+            <span>Crisp Snake S</span>
+            <div class="dbg-track"><div id="dbg-high" class="dbg-bar bar-high"></div></div>
+          </div>
+          <div id="dbg-last-verdict" class="dbg-verdict">Last word: waiting…</div>
+          <div id="dbg-status" class="dbg-status">Mic off — click Tap to Start Mic to inspect live levels.</div>
+        </div>
+
+        <div class="setting-group danger-zone">
+          <button id="btn-reset-progress" class="text-danger-btn" type="button">Reset saved coins &amp; hats</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Subtle celebration toast -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
