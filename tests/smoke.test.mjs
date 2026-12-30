@@ -34,6 +34,9 @@ import {
   analyzeSpectrumFrame,
   analyzeUtterance,
   computeCustomCalibration,
+  computeLearnedCalibration,
+  extractCalibrationFingerprint,
+  PARENT_TO_CHILD_SHIFT,
 } from '../js/audio-engine.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -343,7 +346,121 @@ test('audio DSP: analyzeSpectrumFrame, analyzeUtterance, and computeCustomCalibr
   assert.equal(cal.ok, true);
   assert.equal(cal.quality, 'great');
   assert.ok(cal.centroidCutoff > wetRes.coreCentroidHz && cal.centroidCutoff < crispRes.coreCentroidHz);
+  assert.equal(typeof cal.upperVsWetCutoff, 'number');
   assert.equal(computeCustomCalibration(null, wetRes).ok, false);
+});
+
+test('audio DSP: wet-flutter rejection, upper-band check, 3+3 parent shift, and Parent-Guided Live Learning', () => {
+  const floor = { eVoice: 1e-8, eWet: 1e-8, eCrisp: 1e-8 };
+  const vowelFrame = analyzeSpectrumFrame(
+    makeSyntheticSpectrum({ voiceDb: -55, wetDb: -80, crispDb: -82, upperDb: -84 }),
+    48000,
+    1024,
+    floor,
+    'balanced',
+  );
+
+  // Borderline /s/ (+2 dB median crispVsWet) with heavy saliva/mid-band flutter alternating wet energy each frame
+  const flutterHi = analyzeSpectrumFrame(
+    makeSyntheticSpectrum({ voiceDb: -76, wetDb: -58, crispDb: -58, upperDb: -59 }),
+    48000,
+    1024,
+    floor,
+    'balanced',
+  );
+  const flutterLo = analyzeSpectrumFrame(
+    makeSyntheticSpectrum({ voiceDb: -76, wetDb: -63, crispDb: -59, upperDb: -59 }),
+    48000,
+    1024,
+    floor,
+    'balanced',
+  );
+  const flutterSeq = [
+    flutterHi, flutterLo, flutterHi, flutterLo, flutterHi, flutterLo, flutterHi, flutterLo,
+    ...Array(8).fill(vowelFrame),
+  ];
+  const flutterRes = analyzeUtterance(flutterSeq, { sensitivity: 'balanced' });
+  assert.ok(flutterRes.wetFlutter > 0.5, `Expected heavy wetFlutter, got ${flutterRes.wetFlutter}`);
+  assert.equal(flutterRes.flutterRejected, true);
+  assert.equal(flutterRes.verdict, 'wet');
+
+  // Unmistakably strong crisp /s/ (+15 dB) is NOT falsely rejected even if eWet fluctuates
+  const strongA = analyzeSpectrumFrame(
+    makeSyntheticSpectrum({ voiceDb: -78, wetDb: -70, crispDb: -53, upperDb: -52 }),
+    48000,
+    1024,
+    floor,
+    'balanced',
+  );
+  const strongB = analyzeSpectrumFrame(
+    makeSyntheticSpectrum({ voiceDb: -78, wetDb: -78, crispDb: -53, upperDb: -52 }),
+    48000,
+    1024,
+    floor,
+    'balanced',
+  );
+  const strongRes = analyzeUtterance(
+    [strongA, strongB, strongA, strongB, strongA, strongB, strongA, strongB, ...Array(8).fill(vowelFrame)],
+    { sensitivity: 'balanced' },
+  );
+  assert.equal(strongRes.flutterRejected, false);
+  assert.equal(strongRes.verdict, 'crisp');
+
+  // Missing 5.5-10.5 kHz upper-band energy on a borderline attempt fails upper-band support
+  const weakUpperFrame = analyzeSpectrumFrame(
+    makeSyntheticSpectrum({ voiceDb: -78, wetDb: -62, crispDb: -56, upperDb: -72 }),
+    48000,
+    1024,
+    floor,
+    'balanced',
+  );
+  const weakUpperRes = analyzeUtterance(
+    [...Array(8).fill(weakUpperFrame), ...Array(8).fill(vowelFrame)],
+    { sensitivity: 'balanced' },
+  );
+  assert.ok(weakUpperRes.coreUpperVsWetDb < 0);
+  assert.equal(weakUpperRes.verdict, 'wet');
+
+  // Multi-sample 3+3 averaging + parent-to-child shift
+  const crispArr = [
+    { coreCentroidHz: 5600, coreCrispVsWetDb: 5.0, coreUpperVsWetDb: 4.6, wetFlutter: 0.14 },
+    { coreCentroidHz: 6000, coreCrispVsWetDb: 6.2, coreUpperVsWetDb: 5.8, wetFlutter: 0.18 },
+    { coreCentroidHz: 7900, coreCrispVsWetDb: 9.5, coreUpperVsWetDb: 9.0, wetFlutter: 0.12 }, // outlier ignored by median
+  ];
+  const wetArr = [
+    { coreCentroidHz: 3100, coreCrispVsWetDb: -3.2, coreUpperVsWetDb: -5.0, wetFlutter: 0.56 },
+    { coreCentroidHz: 3400, coreCrispVsWetDb: -2.0, coreUpperVsWetDb: -4.2, wetFlutter: 0.62 },
+    { coreCentroidHz: 2200, coreCrispVsWetDb: -8.0, coreUpperVsWetDb: -9.5, wetFlutter: 0.50 },
+  ];
+  const childCal = computeCustomCalibration(crispArr, wetArr, { speaker: 'child' });
+  const parentCal = computeCustomCalibration(crispArr, wetArr, { speaker: 'parent' });
+  assert.equal(childCal.ok, true);
+  assert.deepEqual(childCal.sampleCounts, { crisp: 3, wet: 3 });
+  assert.equal(childCal.centroidCutoff, 4550); // median 6000 & 3100 -> 4550
+  assert.equal(parentCal.centroidCutoff, childCal.centroidCutoff + PARENT_TO_CHILD_SHIFT.centroidHz);
+  assert.equal(parentCal.crispVsWetCutoff, Number((childCal.crispVsWetCutoff + PARENT_TO_CHILD_SHIFT.ratioDb).toFixed(1)));
+  assert.ok(typeof parentCal.flutterMax === 'number' && parentCal.flutterMax > 0.35 && parentCal.flutterMax < 0.65);
+
+  // Parent-Guided Live Learning: needs >= 3 crisp + >= 3 wet, rejects inverted tags, activates cleanly at 3+3
+  const fp = extractCalibrationFingerprint(strongRes);
+  assert.ok(fp && typeof fp.coreCentroidHz === 'number' && typeof fp.coreUpperVsWetDb === 'number');
+  assert.equal(extractCalibrationFingerprint({ hasFricative: false }), null);
+
+  const notEnough = computeLearnedCalibration({ crisp: crispArr.slice(0, 2), wet: wetArr });
+  assert.equal(notEnough.ok, false);
+  assert.equal(notEnough.ready, false);
+
+  const inverted = computeLearnedCalibration({ crisp: wetArr, wet: crispArr });
+  assert.equal(inverted.ok, false);
+  assert.equal(inverted.inverted, true);
+
+  const learned = computeLearnedCalibration({ crisp: crispArr, wet: wetArr });
+  assert.equal(learned.ok, true);
+  assert.equal(learned.source, 'learned');
+  assert.equal(learned.quality, 'great');
+  assert.ok(learned.centroidCutoff > 4400 && learned.centroidCutoff < 4800);
+  assert.ok(typeof learned.upperVsWetCutoff === 'number');
+  assert.ok(typeof learned.flutterMax === 'number');
 });
 
 test('live server.mjs serves HTTP assets, /api/lan-info, and valid HTTPS X.509 cert', async () => {

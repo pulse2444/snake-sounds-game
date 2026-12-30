@@ -82,9 +82,10 @@ git push
 - **Short-window clarity detection:** Words can be spoken naturally — no need to drag out `"sssss"`. The engine inspects brief `/s/` bursts (`30–60 ms+`) and classifies each word as **Soft**, **Splashy**, or **Crisp S!**.
 - **Parent Controls** (gear icon, top right):
   - **Smart Mic + Assist** vs. **Parent-Only** mode (live meter stays active in both).
-  - **Tune to Your Mic (2 Words)**: say 1 crisp `"sun"` and 1 wet/sloppy `"shun"` to calibrate thresholds to your specific mic (`localStorage`).
+  - **Child Voice Learning (Auto-Learn)**: tap **✓ Great S!** or **💧 Wet** right after your child speaks during normal play. After **3 crisp + 3 wet** real examples, the detector automatically locks onto his exact voice (no fake lisps needed!) and keeps adapting over a rolling window of up to 15 samples each. Tapping **💧 Wet** within 4 seconds of an accidental auto-awarded mic coin also undoes that coin in one tap.
+  - **Quick Mic Tuner (3+3 Words)**: averages 3 crisp + 3 wet samples, with a **Parent (+child shift)** vs. **Child** speaker toggle (parent mode applies a `+350 Hz / +0.6 dB` adult-to-child vocal-tract adjustment; child mode uses natural `"sun"` vs. `"shoe"`/`"sheep"` words).
   - **Mic Sensitivity** (`Easy` / `Balanced` / `Crisp S`), **Coins per Word** (`3` / `5`), **Words per Wand** (`2–5`), **Recalibrate Quiet Room**, and **Live Mic Meter**.
-- **Keyboard shortcuts during practice:** `Space` awards a coin (`Great S!`), `Backspace` undoes the last coin, and `Esc` closes modals.
+- **Keyboard shortcuts during practice:** `Space` awards a coin (`Great S!`), `W` marks a wet attempt (`💧 Wet`), `Backspace` undoes the last coin, and `Esc` closes modals.
 
 ## Files
 - `index.html`, `styles.css` — UI shell, animations, and tablet/phone responsive layout

@@ -20,7 +20,15 @@ import {
   migrateEquippedFromLegacy,
   renderCharacterSVG,
 } from './characters.js';
-import { SnakeMicEngine, SoundFX, computeCustomCalibration } from './audio-engine.js';
+import {
+  SnakeMicEngine,
+  SoundFX,
+  computeCustomCalibration,
+  computeLearnedCalibration,
+  extractCalibrationFingerprint,
+  MIN_LEARNED_SAMPLES,
+  MAX_LEARNED_SAMPLES,
+} from './audio-engine.js';
 import { renderMouthGuideSVG, WarmupBubbleGame } from './warmup.js';
 import { MagneticWandGame } from './wand-game.js';
 
@@ -42,9 +50,23 @@ const DEFAULT_STATE = {
     ttsEnabled: true,
     sfxEnabled: true,
     micDeviceId: '',
-    customCalibration: null, // { centroidCutoff, crispVsWetCutoff, quality, message }
+    autoLearnMic: true,
+    tuneSpeaker: 'parent',   // 'parent' | 'child'
+    liveProfile: { crisp: [], wet: [] },
+    customCalibration: null, // { centroidCutoff, crispVsWetCutoff, upperVsWetCutoff, flutterMax, quality, message }
   },
 };
+
+function sanitizeLiveProfile(raw) {
+  const cleanList = (arr) =>
+    (Array.isArray(arr) ? arr : [])
+      .filter((s) => s && typeof s.coreCentroidHz === 'number' && typeof s.coreCrispVsWetDb === 'number')
+      .slice(-MAX_LEARNED_SAMPLES);
+  return {
+    crisp: cleanList(raw?.crisp),
+    wet: cleanList(raw?.wet),
+  };
+}
 
 function getUnlockedCount(totalCoins) {
   const coins = Number(totalCoins) || 0;
@@ -68,7 +90,12 @@ function loadState() {
           ? parsed.seenUnlockCount
           : currentUnlocked,
       wordMastery: parsed.wordMastery && typeof parsed.wordMastery === 'object' ? parsed.wordMastery : {},
-      settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
+      settings: {
+        ...DEFAULT_STATE.settings,
+        ...(parsed.settings || {}),
+        tuneSpeaker: parsed.settings?.tuneSpeaker === 'child' ? 'child' : 'parent',
+        liveProfile: sanitizeLiveProfile(parsed.settings?.liveProfile),
+      },
     };
   } catch {
     return structuredClone(DEFAULT_STATE);
@@ -111,7 +138,9 @@ let advancingTimer = null;
 let sammyMood = 'happy';
 let moodResetTimer = null;
 let toastTimer = null;
-let tuneState = { step: 'idle', crispSample: null, wetSample: null };
+let tuneState = { step: 'idle', crispSamples: [], wetSamples: [], targetCount: 3 };
+let lastUtterance = null; // { result, timestamp, taggedKind: null | 'crisp' | 'wet' }
+let lastMicAward = null;  // { timestamp, wordIndex }
 let wakeLockSentinel = null;
 let pendingWandCoins = 0;
 
@@ -137,7 +166,22 @@ const micEngine = new SnakeMicEngine({
 });
 micEngine.setSensitivity(appState.settings.sensitivity);
 micEngine.setMode(appState.settings.mode);
-micEngine.setCustomCalibration(appState.settings.customCalibration);
+
+function getActiveCalibration() {
+  if (appState.settings.autoLearnMic) {
+    const learned = computeLearnedCalibration(appState.settings.liveProfile);
+    if (learned.ok) return learned;
+  }
+  return appState.settings.customCalibration || null;
+}
+
+function syncActiveCalibration() {
+  micEngine.setCustomCalibration(getActiveCalibration());
+  updateLearnUI();
+  updateTuneUI();
+}
+
+micEngine.setCustomCalibration(getActiveCalibration());
 
 // ==================== SCREEN WAKE LOCK & AUDIO RESUME ====================
 function shouldHoldWakeLock() {
@@ -224,7 +268,7 @@ function init() {
   $('guide-svg-slot').innerHTML = renderMouthGuideSVG({ liveIdPrefix: 'mg' });
   syncSettingsUI();
   updateMicQualityUI(micEngine.getMicInfo());
-  updateTuneUI();
+  syncActiveCalibration();
   renderHome();
   bindEvents();
   refreshMicDeviceList();
@@ -438,6 +482,7 @@ function renderRoundStrip() {
 function renderCurrentWord(autoSpeak = false) {
   const w = roundWords[wordIndex];
   if (!w) return;
+  lastMicAward = null;
   const deck = DECKS.find((d) => d.id === w.deck) || DECKS[0];
   $('card-deck-badge').textContent = deck.shortLabel;
   $('card-img').src = w.image;
@@ -483,6 +528,13 @@ function awardCoin(source = 'manual') {
   if (currentView !== 'practice') return;
   const maxC = appState.settings.coinsPerWord;
   if (roundCoins[wordIndex] >= maxC) return;
+
+  if (source === 'mic') {
+    lastMicAward = { timestamp: performance.now(), wordIndex };
+  } else {
+    lastMicAward = null;
+    recordParentVoiceTag('crisp');
+  }
 
   const char = getActiveCharacter();
   const newCount = ++roundCoins[wordIndex];
@@ -530,6 +582,7 @@ function awardCoin(source = 'manual') {
 function undoLastCoin() {
   if (currentView !== 'practice') return;
   clearTimeout(advancingTimer);
+  lastMicAward = null;
   if (roundCoins[wordIndex] > 0) {
     roundCoins[wordIndex]--;
     renderCoinSlots();
@@ -537,6 +590,78 @@ function undoLastCoin() {
     setBubble("No worries! Let's try that one again!");
     setSammyMood('happy');
     soundFX.playButton();
+  }
+}
+
+function recordParentVoiceTag(kind) {
+  if (!appState.settings.autoLearnMic) return { saved: false, activated: false };
+  if (!lastUtterance || performance.now() - lastUtterance.timestamp > 6500) {
+    return { saved: false, activated: false };
+  }
+  const fp = extractCalibrationFingerprint(lastUtterance.result);
+  if (!fp) return { saved: false, activated: false };
+  if (lastUtterance.taggedKind === kind) return { saved: false, activated: false };
+
+  const prevLearned = computeLearnedCalibration(appState.settings.liveProfile);
+  const profile = sanitizeLiveProfile(appState.settings.liveProfile);
+
+  // If parent corrected a previous tag on the same utterance, remove it from the opposite bucket
+  if (lastUtterance.taggedKind && lastUtterance.taggedKind !== kind) {
+    const opp = lastUtterance.taggedKind;
+    if (profile[opp].length > 0) profile[opp].pop();
+  }
+
+  profile[kind].push(fp);
+  if (profile[kind].length > MAX_LEARNED_SAMPLES) {
+    profile[kind] = profile[kind].slice(-MAX_LEARNED_SAMPLES);
+  }
+  lastUtterance.taggedKind = kind;
+  appState.settings.liveProfile = profile;
+  saveState();
+
+  const nextLearned = computeLearnedCalibration(profile);
+  syncActiveCalibration();
+
+  const activated = !prevLearned.ok && nextLearned.ok;
+  if (activated) {
+    showToast(`Child voice learned! (${profile.crisp.length} crisp · ${profile.wet.length} wet)`, 3400);
+  }
+  return { saved: true, activated, counts: { crisp: profile.crisp.length, wet: profile.wet.length } };
+}
+
+function markWetAttempt() {
+  if (currentView !== 'practice') return;
+
+  // If the mic just auto-awarded a false-positive coin within 4 seconds, undo it in the same tap
+  let undidFalseCoin = false;
+  if (
+    lastMicAward &&
+    lastMicAward.wordIndex === wordIndex &&
+    performance.now() - lastMicAward.timestamp <= 4000 &&
+    roundCoins[wordIndex] > 0
+  ) {
+    clearTimeout(advancingTimer);
+    roundCoins[wordIndex]--;
+    lastMicAward = null;
+    undidFalseCoin = true;
+    renderCoinSlots();
+    renderRoundStrip();
+  }
+
+  const tagInfo = recordParentVoiceTag('wet');
+  const char = getActiveCharacter();
+  const msg = formatCharacterText(pickRandom(GENTLE_HINTS.wet), char.name);
+  setBubble(msg, 'nudge');
+  setSammyMood('nudge', 1400);
+  soundFX.playButton();
+
+  if (tagInfo.saved && !tagInfo.activated) {
+    const hintEl = $('mic-feedback-hint');
+    if (hintEl) {
+      hintEl.textContent = undidFalseCoin
+        ? `Undid false coin & learned wet sample (${tagInfo.counts.crisp} crisp · ${tagInfo.counts.wet} wet).`
+        : `Learned wet sample (${tagInfo.counts.crisp} crisp · ${tagInfo.counts.wet} wet) — keep shaping that center S!`;
+    }
   }
 }
 
@@ -629,10 +754,15 @@ function resetClarityGauge() {
   const card = $('clarity-card');
   const badge = $('clarity-badge');
   const marker = $('clarity-marker');
+  const metrics = $('clarity-metrics');
   if (!card || !badge || !marker) return;
   card.className = 'clarity-card';
   badge.textContent = micEngine.running ? 'Listening' : 'Ready';
   marker.classList.add('hidden');
+  if (metrics) {
+    metrics.textContent = '';
+    metrics.classList.add('hidden');
+  }
   card.querySelectorAll('.clarity-labels span').forEach((s) => s.classList.remove('lit'));
 }
 
@@ -640,6 +770,7 @@ function updateClarityGauge(res) {
   const card = $('clarity-card');
   const badge = $('clarity-badge');
   const marker = $('clarity-marker');
+  const metrics = $('clarity-metrics');
   if (!card || !badge || !marker) return;
 
   card.className = `clarity-card verdict-${res.verdict}`;
@@ -651,6 +782,12 @@ function updateClarityGauge(res) {
   card.querySelectorAll('.clarity-labels span').forEach((s) => {
     s.classList.toggle('lit', s.dataset.zone === res.verdict);
   });
+  if (metrics && res.hasFricative) {
+    const sign = res.coreCrispVsWetDb > 0 ? '+' : '';
+    const flutterNote = res.flutterRejected ? ' · wet flutter' : '';
+    metrics.textContent = `Last: ${sign}${res.coreCrispVsWetDb} dB · ${res.coreCentroidHz.toLocaleString()} Hz${flutterNote}`;
+    metrics.classList.remove('hidden');
+  }
 }
 
 function updateMicQualityUI(info) {
@@ -740,34 +877,100 @@ async function loadLanShareInfo() {
   }
 }
 
+function updateLearnUI() {
+  const card = $('learn-card');
+  const status = $('learn-status');
+  const crispPill = $('learn-crisp-pill');
+  const wetPill = $('learn-wet-pill');
+  const clearBtn = $('btn-learn-clear');
+  const chk = $('chk-auto-learn');
+  if (!card || !status || !crispPill || !wetPill || !clearBtn) return;
+
+  const profile = sanitizeLiveProfile(appState.settings.liveProfile);
+  const crispN = profile.crisp.length;
+  const wetN = profile.wet.length;
+  const learned = computeLearnedCalibration(profile);
+  const enabled = Boolean(appState.settings.autoLearnMic);
+
+  if (chk) chk.checked = enabled;
+  clearBtn.classList.toggle('hidden', crispN === 0 && wetN === 0);
+  crispPill.textContent = crispN >= MIN_LEARNED_SAMPLES ? `Crisp: ${crispN} ✓` : `Crisp: ${crispN}/${MIN_LEARNED_SAMPLES}`;
+  wetPill.textContent = wetN >= MIN_LEARNED_SAMPLES ? `Wet: ${wetN} ✓` : `Wet: ${wetN}/${MIN_LEARNED_SAMPLES}`;
+
+  card.classList.toggle('learn-active', enabled && learned.ok);
+
+  if (!enabled) {
+    status.innerHTML = 'Paused — turn on to automatically learn your child\'s exact crisp vs. wet /s/ during play.';
+  } else if (learned.ok) {
+    status.innerHTML = `<strong>Active:</strong> ${learned.message} <span style="opacity:.8">(${learned.crispVsWetCutoff} dB / ${learned.centroidCutoff} Hz)</span>`;
+  } else if (learned.inverted) {
+    status.innerHTML = `<strong>Keep tagging:</strong> ${learned.message}`;
+  } else {
+    status.innerHTML = `Tap <strong>✓ Great S!</strong> or <strong>💧 Wet</strong> right after your child speaks — after <strong>${MIN_LEARNED_SAMPLES} of each</strong>, the mic locks onto his exact voice automatically (no fake lisps needed!).`;
+  }
+}
+
 function updateTuneUI() {
   const status = $('tune-status');
   const startBtn = $('btn-tune-start');
   const cancelBtn = $('btn-tune-cancel');
   const resetBtn = $('btn-tune-reset');
+  const progEl = $('tune-progress');
   if (!status || !startBtn || !cancelBtn || !resetBtn) return;
 
   const cal = appState.settings.customCalibration;
+  const speaker = appState.settings.tuneSpeaker === 'child' ? 'child' : 'parent';
+  const learnedActive = appState.settings.autoLearnMic && computeLearnedCalibration(appState.settings.liveProfile).ok;
   resetBtn.classList.toggle('hidden', !cal);
 
+  const renderDots = (filled, total, isWet = false) =>
+    Array.from({ length: total }, (_, i) =>
+      `<span class="tune-dot ${isWet ? 'wet' : ''} ${i < filled ? 'filled' : ''}"></span>`
+    ).join('');
+
   if (tuneState.step === 'crisp') {
-    status.innerHTML = '<strong>Step 1 of 2:</strong> Say a crisp, clear <strong>"sun"</strong> naturally…';
-    startBtn.textContent = 'Listening for "sun"…';
+    const n = tuneState.crispSamples.length;
+    const total = tuneState.targetCount;
+    status.innerHTML = `<strong>Step 1 of 2 (${n + 1}/${total}):</strong> Say a crisp, clear <strong>"sun"</strong> naturally…`;
+    startBtn.textContent = `Listening for "sun" (${n + 1}/${total})…`;
     startBtn.disabled = true;
     cancelBtn.classList.remove('hidden');
+    if (progEl) {
+      progEl.innerHTML = renderDots(n, total, false);
+      progEl.classList.remove('hidden');
+    }
   } else if (tuneState.step === 'wet') {
-    status.innerHTML = `Got "sun"! <strong>Step 2 of 2:</strong> Now say a wet/sloppy <strong>"shun"</strong> (side air)…`;
-    startBtn.textContent = 'Listening for "shun"…';
+    const n = tuneState.wetSamples.length;
+    const total = tuneState.targetCount;
+    const wetPrompt =
+      speaker === 'parent'
+        ? `Say a slightly slushy/side-air <strong>"sun"</strong> (not a deep "shhh")`
+        : `Have him say <strong>"shoe"</strong> or <strong>"sheep"</strong> naturally`;
+    status.innerHTML = `<strong>Step 2 of 2 (${n + 1}/${total}):</strong> ${wetPrompt}…`;
+    startBtn.textContent = speaker === 'parent'
+      ? `Listening for wet "sun" (${n + 1}/${total})…`
+      : `Listening for "shoe" (${n + 1}/${total})…`;
     startBtn.disabled = true;
     cancelBtn.classList.remove('hidden');
+    if (progEl) {
+      progEl.innerHTML = renderDots(n, total, true);
+      progEl.classList.remove('hidden');
+    }
   } else {
-    startBtn.textContent = cal ? 'Re-Tune to Your Mic (2 Words)' : 'Tune to Your Mic (2 Words)';
+    startBtn.textContent = cal ? 'Re-Tune to Your Mic (3+3 Words)' : 'Tune to Your Mic (3+3 Words)';
     startBtn.disabled = false;
     cancelBtn.classList.add('hidden');
+    if (progEl) {
+      progEl.innerHTML = '';
+      progEl.classList.add('hidden');
+    }
     if (cal) {
-      status.innerHTML = `<strong>Active:</strong> ${cal.message} <span style="opacity:.8">(${cal.crispVsWetCutoff} dB / ${cal.centroidCutoff} Hz)</span>`;
+      const prefix = learnedActive ? 'Saved backup' : 'Active';
+      status.innerHTML = `<strong>${prefix}:</strong> ${cal.message} <span style="opacity:.8">(${cal.crispVsWetCutoff} dB / ${cal.centroidCutoff} Hz)</span>`;
+    } else if (speaker === 'parent') {
+      status.innerHTML = 'Say 3 crisp <strong>sun</strong> and 3 slushy/side-air <strong>sun</strong> — automatically adds +350 Hz for a 5-year-old\'s voice.';
     } else {
-      status.innerHTML = 'Say 1 crisp <strong>sun</strong> and 1 wet/sloppy <strong>shun</strong> so the game adapts to your exact mic.';
+      status.innerHTML = 'Have him say 3 crisp <strong>sun</strong> and 3 natural <strong>shoe</strong> / <strong>sheep</strong> words (no fake lisps needed).';
     }
   }
 }
@@ -809,18 +1012,23 @@ function handleMicFrame(m) {
 }
 
 function handleUtteranceResult(res) {
+  lastUtterance = { result: res, timestamp: performance.now(), taggedKind: null };
   if (currentView === 'practice') {
     updateClarityGauge(res);
   }
   const vEl = $('dbg-last-verdict');
   if (vEl) {
     const sign = res.coreCrispVsWetDb > 0 ? '+' : '';
+    const uSign = res.coreUpperVsWetDb > 0 ? '+' : '';
+    const extra = res.hasFricative
+      ? ` · hi ${uSign}${res.coreUpperVsWetDb} dB · flt ${res.wetFlutter}`
+      : '';
     const vText =
       res.verdict === 'crisp'
-        ? `Crisp S! (${sign}${res.coreCrispVsWetDb} dB @ ${res.coreCentroidHz} Hz, ${res.durationMs} ms)`
+        ? `Crisp S! (${sign}${res.coreCrispVsWetDb} dB @ ${res.coreCentroidHz} Hz, ${res.durationMs} ms${extra})`
         : res.verdict === 'wet'
-          ? `Wet / Splashy (${sign}${res.coreCrispVsWetDb} dB @ ${res.coreCentroidHz} Hz, ${res.durationMs} ms)`
-          : `Soft / Weak (${res.hasFricative ? `${sign}${res.coreCrispVsWetDb} dB` : 'no /s/ burst'})`;
+          ? `Wet / Splashy (${sign}${res.coreCrispVsWetDb} dB @ ${res.coreCentroidHz} Hz, ${res.durationMs} ms${extra})`
+          : `Soft / Weak (${res.hasFricative ? `${sign}${res.coreCrispVsWetDb} dB${extra}` : 'no /s/ burst'})`;
     vEl.textContent = `Last word: ${vText}`;
   }
 }
@@ -844,24 +1052,45 @@ function handleMicTuneResult(kind, result) {
     micEngine.captureCalibrationSample(kind);
     return;
   }
+  const target = tuneState.targetCount || 3;
   if (kind === 'crisp') {
-    tuneState.crispSample = result;
-    tuneState.step = 'wet';
-    soundFX.playCoinDrop(0);
-    updateTuneUI();
-    micEngine.captureCalibrationSample('wet');
-  } else if (kind === 'wet') {
-    tuneState.wetSample = result;
-    const cal = computeCustomCalibration(tuneState.crispSample, tuneState.wetSample);
-    tuneState.step = 'idle';
-    if (cal.ok) {
-      appState.settings.customCalibration = cal;
-      saveState();
-      micEngine.setCustomCalibration(cal);
-      soundFX.playWordComplete();
-      showToast(cal.message, 3400);
+    tuneState.crispSamples.push(result);
+    soundFX.playCoinDrop(tuneState.crispSamples.length - 1);
+    if (tuneState.crispSamples.length < target) {
+      updateTuneUI();
+      setTimeout(() => {
+        if (tuneState.step === 'crisp') micEngine.captureCalibrationSample('crisp');
+      }, 250);
+    } else {
+      tuneState.step = 'wet';
+      updateTuneUI();
+      setTimeout(() => {
+        if (tuneState.step === 'wet') micEngine.captureCalibrationSample('wet');
+      }, 320);
     }
-    updateTuneUI();
+  } else if (kind === 'wet') {
+    tuneState.wetSamples.push(result);
+    soundFX.playCoinDrop(tuneState.wetSamples.length - 1);
+    if (tuneState.wetSamples.length < target) {
+      updateTuneUI();
+      setTimeout(() => {
+        if (tuneState.step === 'wet') micEngine.captureCalibrationSample('wet');
+      }, 250);
+    } else {
+      const cal = computeCustomCalibration(tuneState.crispSamples, tuneState.wetSamples, {
+        speaker: appState.settings.tuneSpeaker,
+      });
+      tuneState.step = 'idle';
+      if (cal.ok) {
+        appState.settings.customCalibration = cal;
+        saveState();
+        syncActiveCalibration();
+        soundFX.playWordComplete();
+        showToast(cal.message, 3600);
+      } else {
+        updateTuneUI();
+      }
+    }
   }
 }
 
@@ -1166,8 +1395,10 @@ function syncSettingsUI() {
   setSeg('seg-sensitivity', appState.settings.sensitivity);
   setSeg('seg-coins', appState.settings.coinsPerWord);
   setSeg('seg-words', appState.settings.wordsPerRound);
+  setSeg('seg-tune-speaker', appState.settings.tuneSpeaker);
   $('chk-tts').checked = appState.settings.ttsEnabled;
   $('chk-sfx').checked = appState.settings.sfxEnabled;
+  if ($('chk-auto-learn')) $('chk-auto-learn').checked = Boolean(appState.settings.autoLearnMic);
 }
 
 function bindSegmented(id, key, isNumber = false) {
@@ -1181,6 +1412,7 @@ function bindSegmented(id, key, isNumber = false) {
 
       if (key === 'mode') micEngine.setMode(val);
       if (key === 'sensitivity') micEngine.setSensitivity(val);
+      if (key === 'tuneSpeaker') updateTuneUI();
       if (key === 'coinsPerWord' && currentView === 'practice') {
         renderCoinSlots();
         renderRoundStrip();
@@ -1282,6 +1514,7 @@ function bindEvents() {
   $('btn-warmup-blow').addEventListener('click', () => warmupGame?.triggerManualBlow());
 
   $('btn-award-coin').addEventListener('click', () => awardCoin('manual'));
+  $('btn-mark-wet')?.addEventListener('click', markWetAttempt);
   $('btn-undo-coin').addEventListener('click', undoLastCoin);
   $('btn-skip-word').addEventListener('click', skipWord);
 
@@ -1297,6 +1530,20 @@ function bindEvents() {
   bindSegmented('seg-sensitivity', 'sensitivity');
   bindSegmented('seg-coins', 'coinsPerWord', true);
   bindSegmented('seg-words', 'wordsPerRound', true);
+  bindSegmented('seg-tune-speaker', 'tuneSpeaker');
+
+  $('chk-auto-learn')?.addEventListener('change', (e) => {
+    appState.settings.autoLearnMic = e.target.checked;
+    saveState();
+    syncActiveCalibration();
+    showToast(e.target.checked ? 'Child voice auto-learning enabled.' : 'Child voice auto-learning paused.');
+  });
+  $('btn-learn-clear')?.addEventListener('click', () => {
+    appState.settings.liveProfile = { crisp: [], wet: [] };
+    saveState();
+    syncActiveCalibration();
+    showToast('Learned voice samples cleared.');
+  });
 
   $('chk-tts').addEventListener('change', (e) => {
     appState.settings.ttsEnabled = e.target.checked;
@@ -1322,20 +1569,19 @@ function bindEvents() {
       if (!res.ok) return;
       await new Promise((r) => setTimeout(r, 850));
     }
-    tuneState = { step: 'crisp', crispSample: null, wetSample: null };
+    tuneState = { step: 'crisp', crispSamples: [], wetSamples: [], targetCount: 3 };
     updateTuneUI();
     micEngine.captureCalibrationSample('crisp');
   });
   $('btn-tune-cancel').addEventListener('click', () => {
-    tuneState = { step: 'idle', crispSample: null, wetSample: null };
+    tuneState = { step: 'idle', crispSamples: [], wetSamples: [], targetCount: 3 };
     micEngine.captureCalibrationSample(null);
     updateTuneUI();
   });
   $('btn-tune-reset').addEventListener('click', () => {
     appState.settings.customCalibration = null;
     saveState();
-    micEngine.setCustomCalibration(null);
-    updateTuneUI();
+    syncActiveCalibration();
     showToast('Custom mic tuning cleared.');
   });
   $('btn-reset-progress').addEventListener('click', () => {
@@ -1368,6 +1614,9 @@ function bindEvents() {
         ev.preventDefault();
         wandGame?.triggerChestDrop();
       }
+    } else if (ev.code === 'KeyW' && currentView === 'practice') {
+      ev.preventDefault();
+      markWetAttempt();
     } else if (ev.code === 'Backspace' && currentView === 'practice') {
       ev.preventDefault();
       undoLastCoin();

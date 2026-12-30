@@ -955,6 +955,34 @@ kbd {
   font-weight: 900;
 }
 
+.clarity-metrics {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1.5px dashed rgba(15, 23, 42, 0.1);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #64748b;
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+
+.pill-amber {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fbbf24;
+  box-shadow: 0 3px 0 #fde68a;
+}
+
+.pill-amber:hover {
+  background: #fde68a;
+}
+
+.wet-btn kbd {
+  background: rgba(146, 64, 14, 0.12);
+  border-color: rgba(146, 64, 14, 0.25);
+  color: #78350f;
+}
+
 .mic-hint {
   font-size: 0.86rem;
   font-weight: 700;
@@ -2014,6 +2042,53 @@ kbd {
   line-height: 1.35;
 }
 
+.learn-card {
+  background: #f0fdf4;
+  border: 2px solid #86efac;
+  border-radius: 16px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.learn-card.learn-active {
+  background: #ecfdf5;
+  border-color: #10b981;
+}
+
+.learn-counts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.learn-pill {
+  font-size: 0.78rem;
+  font-weight: 900;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+}
+
+.learn-pill.pill-crisp {
+  background: #d1fae5;
+  color: #065f46;
+  border-color: #6ee7b7;
+}
+
+.learn-pill.pill-wet {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.toggle-compact {
+  min-height: 40px;
+  padding: 7px 11px;
+  font-size: 0.83rem;
+}
+
 .tune-card {
   background: #ffffff;
   border: 2px solid #bae6fd;
@@ -2022,6 +2097,52 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.tune-speaker-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tune-sublabel {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #475569;
+}
+
+.segmented-compact button {
+  min-height: 34px;
+  padding: 5px 6px;
+  font-size: 0.78rem;
+}
+
+.tune-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.tune-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  border: 2px solid #cbd5e1;
+  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.tune-dot.filled {
+  background: #10b981;
+  border-color: #047857;
+  transform: scale(1.15);
+}
+
+.tune-dot.wet.filled {
+  background: #f59e0b;
+  border-color: #b45309;
 }
 
 .tune-head {

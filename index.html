@@ -142,6 +142,7 @@
               <span data-zone="wet">Splashy</span>
               <span data-zone="crisp">Crisp S!</span>
             </div>
+            <div id="clarity-metrics" class="clarity-metrics hidden" aria-live="polite"></div>
           </div>
 
           <div id="mic-feedback-hint" class="mic-hint"></div>
@@ -163,6 +164,9 @@
           <span class="parent-tag">Parent:</span>
           <button id="btn-award-coin" class="big-btn btn-emerald award-btn" type="button">
             ✓ Great S! <kbd>Space</kbd>
+          </button>
+          <button id="btn-mark-wet" class="pill-btn pill-amber wet-btn" type="button" title="Mark last word wet/splashy to teach the mic (W)">
+            💧 Wet <kbd>W</kbd>
           </button>
           <button id="btn-undo-coin" class="pill-btn pill-soft" type="button" title="Undo last coin (Backspace)">
             Undo
@@ -392,16 +396,43 @@
           <div id="mic-quality-detail" class="mic-quality-detail">Turn on the mic to check sample rate and crisp /s/ bandwidth.</div>
         </div>
 
-        <!-- 2-Word Custom Mic Calibration -->
+        <!-- Child Voice Auto-Learning (Parent-Guided) -->
+        <div id="learn-card" class="learn-card">
+          <div class="tune-head">
+            <span class="setting-label">Child Voice Learning</span>
+            <button id="btn-learn-clear" class="tune-reset-link hidden" type="button">Clear</button>
+          </div>
+          <p id="learn-status" class="setting-help">
+            Tap <strong>✓ Great S!</strong> or <strong>💧 Wet</strong> right after your child speaks — after <strong>3 of each</strong>, the mic locks onto his exact voice automatically (no fake lisps needed!).
+          </p>
+          <div class="learn-counts">
+            <span id="learn-crisp-pill" class="learn-pill pill-crisp">Crisp: 0/3</span>
+            <span id="learn-wet-pill" class="learn-pill pill-wet">Wet: 0/3</span>
+          </div>
+          <label class="toggle-row toggle-compact">
+            <span>Auto-learn from Great S! &amp; Wet taps</span>
+            <input type="checkbox" id="chk-auto-learn" checked />
+          </label>
+        </div>
+
+        <!-- 3+3 Averaged Custom Mic Calibration -->
         <div class="tune-card">
           <div class="tune-head">
-            <span class="setting-label">Tune to Your Mic</span>
+            <span class="setting-label">Quick Mic Tuner (3+3 Words)</span>
             <button id="btn-tune-reset" class="tune-reset-link hidden" type="button">Reset</button>
           </div>
-          <p id="tune-status" class="setting-help">Say 1 crisp <strong>sun</strong> and 1 wet/sloppy <strong>shun</strong> so the game adapts to your exact mic.</p>
+          <div class="tune-speaker-row">
+            <span class="tune-sublabel">Who is speaking?</span>
+            <div class="segmented segmented-compact" id="seg-tune-speaker">
+              <button type="button" data-value="parent">Parent (+child shift)</button>
+              <button type="button" data-value="child">Child</button>
+            </div>
+          </div>
+          <p id="tune-status" class="setting-help">Say 3 crisp <strong>sun</strong> and 3 slushy/wet <strong>sun</strong> (averaged) so the game adapts to your tablet mic.</p>
+          <div id="tune-progress" class="tune-progress hidden" aria-live="polite"></div>
           <div class="tune-actions">
             <button id="btn-tune-start" class="pill-btn pill-sky full-width" type="button">
-              Tune to Your Mic (2 Words)
+              Tune to Your Mic (3+3 Words)
             </button>
             <button id="btn-tune-cancel" class="pill-btn pill-soft hidden" type="button">
               Cancel

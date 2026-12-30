@@ -6,6 +6,8 @@ export const SENSITIVITY_PRESETS = {
     minFricFrames: 3,       // ~30 ms at 10 ms frame step
     centroidMin: 3900,
     crispVsWetMin: -0.5,
+    upperVsWetMin: -2.0,
+    maxWetFlutter: 0.62,
     crispDbMin: 9.0,
     fricCandidateDb: 8.0,
     centroidOffset: -250,
@@ -17,6 +19,8 @@ export const SENSITIVITY_PRESETS = {
     minFricFrames: 4,       // ~40 ms at 10 ms frame step
     centroidMin: 4350,
     crispVsWetMin: 1.5,
+    upperVsWetMin: 0.0,
+    maxWetFlutter: 0.50,
     crispDbMin: 11.0,
     fricCandidateDb: 9.0,
     centroidOffset: 0,
@@ -28,12 +32,21 @@ export const SENSITIVITY_PRESETS = {
     minFricFrames: 4,       // ~40 ms at 10 ms frame step
     centroidMin: 4900,
     crispVsWetMin: 3.5,
+    upperVsWetMin: 2.0,
+    maxWetFlutter: 0.40,
     crispDbMin: 13.0,
     fricCandidateDb: 10.0,
     centroidOffset: 250,
     ratioOffset: 1.0,
     sibilancePass: 66,
   },
+};
+
+export const MIN_LEARNED_SAMPLES = 3;
+export const MAX_LEARNED_SAMPLES = 15;
+export const PARENT_TO_CHILD_SHIFT = {
+  centroidHz: 350,
+  ratioDb: 0.6,
 };
 
 const DB_EPS = 1e-12;
@@ -144,6 +157,7 @@ export function analyzeSpectrumFrame(
 
   // Positive (+2 to +14 dB) = crisp central /s/; negative/low (-12 to +0.5 dB) = wet/sloppy side air
   const crispVsWetDb = powerToDb(eCrisp / Math.max(eWet, DB_EPS));
+  const upperVsWetDb = nUpper > 0 ? powerToDb(eUpper / Math.max(eWet, DB_EPS)) : crispVsWetDb;
   const turbToVoice = (eCrisp + eWet) / (eVoice * 0.12 + DB_EPS);
 
   const isFricativeCandidate =
@@ -180,6 +194,7 @@ export function analyzeSpectrumFrame(
     centroidHz: Math.round(centroidHz),
     peakHz: Math.round(peakHz),
     crispVsWetDb: Number(crispVsWetDb.toFixed(1)),
+    upperVsWetDb: Number(upperVsWetDb.toFixed(1)),
     voiceOverFloorDb: Number(voiceOverFloorDb.toFixed(1)),
     wetOverFloorDb: Number(wetOverFloorDb.toFixed(1)),
     crispOverFloorDb: Number(crispOverFloorDb.toFixed(1)),
@@ -216,6 +231,14 @@ export function analyzeUtterance(
   const crispVsWetMin = customCalibration
     ? Number((customCalibration.crispVsWetCutoff + preset.ratioOffset).toFixed(1))
     : preset.crispVsWetMin;
+  const upperVsWetMin =
+    customCalibration && typeof customCalibration.upperVsWetCutoff === 'number'
+      ? Number((customCalibration.upperVsWetCutoff + preset.ratioOffset).toFixed(1))
+      : preset.upperVsWetMin;
+  const flutterMax =
+    customCalibration && typeof customCalibration.flutterMax === 'number'
+      ? customCalibration.flutterMax
+      : preset.maxWetFlutter;
   const crispDbMin = preset.crispDbMin;
   const minFricFrames = preset.minFricFrames;
 
@@ -224,10 +247,13 @@ export function analyzeUtterance(
     clarityScore: 0,
     durationMs: 0,
     coreCentroidHz: 0,
+    corePeakHz: 0,
     coreCrispVsWetDb: -12,
+    coreUpperVsWetDb: -12,
     coreCrispDb: 0,
     coreWetDb: 0,
     wetFlutter: 0,
+    flutterRejected: false,
     hasFricative: false,
   };
 
@@ -303,7 +329,11 @@ export function analyzeUtterance(
   const trim = bestIsland.len >= 5 ? 1 : 0;
   const core = frames.slice(bestIsland.start + trim, bestIsland.end + 1 - trim);
   const coreCentroidHz = Math.round(median(core.map((f) => f.centroidHz)));
+  const corePeakHz = Math.round(median(core.map((f) => f.peakHz || f.centroidHz)));
   const coreCrispVsWetDb = Number(median(core.map((f) => f.crispVsWetDb)).toFixed(1));
+  const coreUpperVsWetDb = Number(
+    median(core.map((f) => (typeof f.upperVsWetDb === 'number' ? f.upperVsWetDb : f.crispVsWetDb))).toFixed(1)
+  );
   const coreCrispDb = Number(percentile(core.map((f) => f.crispOverFloorDb), 0.75).toFixed(1));
   const coreWetDb = Number(percentile(core.map((f) => f.wetOverFloorDb), 0.75).toFixed(1));
 
@@ -323,18 +353,30 @@ export function analyzeUtterance(
 
   // Continuous 0..100 clarity score for the 3-zone gauge (Soft / Splashy / Crisp S!)
   const ratioNorm = clamp((coreCrispVsWetDb - (crispVsWetMin - 7.5)) / 13.5);
+  const upperNorm = clamp((coreUpperVsWetDb - (upperVsWetMin - 7.5)) / 13.5);
   const centNorm = clamp((coreCentroidHz - (centroidMin - 1800)) / 3200);
   const levelNorm = clamp((coreCrispDb - 4) / 18);
-  let rawClarity = (0.46 * ratioNorm + 0.34 * centNorm + 0.20 * levelNorm) * 100;
-  if (wetFlutter > 0.32 && coreCrispVsWetDb < 3.0) {
-    rawClarity -= Math.min(18, (wetFlutter - 0.32) * 28);
+  let rawClarity = (0.36 * ratioNorm + 0.18 * upperNorm + 0.28 * centNorm + 0.18 * levelNorm) * 100;
+  if (wetFlutter > 0.32 && coreCrispVsWetDb < crispVsWetMin + 3.5) {
+    rawClarity -= Math.min(22, (wetFlutter - 0.32) * 34);
   }
   const clarityScore = Math.round(clamp(rawClarity, 0, 100));
+
+  // Heavy mid-band slush/saliva flutter rejects borderline wet /s/ attempts,
+  // while leaving unmistakably strong crisp /s/ bursts (+3.5 dB above threshold) untouched.
+  const flutterRejected =
+    wetFlutter > flutterMax && coreCrispVsWetDb < crispVsWetMin + 3.5;
+
+  // Require 5.5-10.5 kHz upper sibilance support (with slight forgiveness when crisp-vs-wet is very strong)
+  const passesUpperBand =
+    coreUpperVsWetDb >= upperVsWetMin || coreCrispVsWetDb >= crispVsWetMin + 3.0;
 
   const passesCrisp =
     coreCrispDb >= crispDbMin &&
     coreCrispVsWetDb >= crispVsWetMin &&
-    coreCentroidHz >= centroidMin;
+    coreCentroidHz >= centroidMin &&
+    passesUpperBand &&
+    !flutterRejected;
 
   let verdict = 'soft';
   if (passesCrisp) {
@@ -352,26 +394,94 @@ export function analyzeUtterance(
     clarityScore: verdict === 'crisp' ? Math.max(clarityScore, 68) : verdict === 'wet' ? clamp(clarityScore, 34, 65) : Math.min(clarityScore, 32),
     durationMs: bestIsland.len * frameMs,
     coreCentroidHz,
+    corePeakHz,
     coreCrispVsWetDb,
+    coreUpperVsWetDb,
     coreCrispDb,
     coreWetDb,
     wetFlutter,
+    flutterRejected,
     hasFricative: true,
   };
 }
 
 /**
- * Pure helper computing custom per-mic boundaries from a crisp "sun" and wet "shun" sample.
+ * Extracts a compact, JSON-serializable acoustic fingerprint from an utterance result
+ * for calibration or Parent-Guided Live Learning.
  */
-export function computeCustomCalibration(crispSample, wetSample) {
-  if (!crispSample || !wetSample) {
-    return { ok: false, reason: 'Need both a crisp and a wet sample.' };
-  }
-  const centGap = crispSample.coreCentroidHz - wetSample.coreCentroidHz;
-  const ratioGap = crispSample.coreCrispVsWetDb - wetSample.coreCrispVsWetDb;
+export function extractCalibrationFingerprint(res) {
+  if (!res || !res.hasFricative) return null;
+  const coreCentroidHz = Math.round(Number(res.coreCentroidHz) || 0);
+  const coreCrispVsWetDb = Number(res.coreCrispVsWetDb);
+  const coreUpperVsWetDb = Number(
+    typeof res.coreUpperVsWetDb === 'number' ? res.coreUpperVsWetDb : res.coreCrispVsWetDb
+  );
+  const coreCrispDb = Number(res.coreCrispDb) || 0;
+  const wetFlutter = Number(res.wetFlutter) || 0;
+  if (!coreCentroidHz || !Number.isFinite(coreCrispVsWetDb)) return null;
+  return {
+    coreCentroidHz,
+    coreCrispVsWetDb: Number(coreCrispVsWetDb.toFixed(1)),
+    coreUpperVsWetDb: Number(coreUpperVsWetDb.toFixed(1)),
+    coreCrispDb: Number(coreCrispDb.toFixed(1)),
+    wetFlutter: Number(wetFlutter.toFixed(2)),
+  };
+}
 
-  const centroidCutoff = Math.round((crispSample.coreCentroidHz + wetSample.coreCentroidHz) * 0.5);
-  const crispVsWetCutoff = Number(((crispSample.coreCrispVsWetDb + wetSample.coreCrispVsWetDb) * 0.5).toFixed(1));
+function summarizeSampleGroup(input) {
+  const list = Array.isArray(input) ? input : input ? [input] : [];
+  const valid = list.filter((s) => s && typeof s.coreCentroidHz === 'number' && typeof s.coreCrispVsWetDb === 'number');
+  if (!valid.length) return null;
+  const hasUpper = valid.some((s) => typeof s.coreUpperVsWetDb === 'number');
+  const hasFlutter = valid.some((s) => typeof s.wetFlutter === 'number');
+  return {
+    count: valid.length,
+    coreCentroidHz: Math.round(median(valid.map((s) => s.coreCentroidHz))),
+    coreCrispVsWetDb: Number(median(valid.map((s) => s.coreCrispVsWetDb)).toFixed(1)),
+    coreUpperVsWetDb: hasUpper
+      ? Number(median(valid.map((s) => (typeof s.coreUpperVsWetDb === 'number' ? s.coreUpperVsWetDb : s.coreCrispVsWetDb))).toFixed(1))
+      : null,
+    wetFlutter: hasFlutter
+      ? Number(median(valid.map((s) => Number(s.wetFlutter) || 0)).toFixed(2))
+      : null,
+  };
+}
+
+/**
+ * Pure helper computing custom per-mic boundaries from crisp and wet samples
+ * (supports either single samples or multi-sample arrays, and optional adult->child vocal-tract shift).
+ */
+export function computeCustomCalibration(crispInput, wetInput, { speaker = 'child' } = {}) {
+  const crisp = summarizeSampleGroup(crispInput);
+  const wet = summarizeSampleGroup(wetInput);
+  if (!crisp || !wet) {
+    return { ok: false, reason: 'Need both crisp and wet samples.' };
+  }
+
+  const isParent = speaker === 'parent';
+  const shiftHz = isParent ? PARENT_TO_CHILD_SHIFT.centroidHz : 0;
+  const shiftDb = isParent ? PARENT_TO_CHILD_SHIFT.ratioDb : 0;
+
+  const centGap = crisp.coreCentroidHz - wet.coreCentroidHz;
+  const ratioGap = crisp.coreCrispVsWetDb - wet.coreCrispVsWetDb;
+
+  const rawCentroidCutoff = Math.round((crisp.coreCentroidHz + wet.coreCentroidHz) * 0.5);
+  const centroidCutoff = Math.min(6800, Math.max(2600, rawCentroidCutoff + shiftHz));
+  const crispVsWetCutoff = Number((((crisp.coreCrispVsWetDb + wet.coreCrispVsWetDb) * 0.5) + shiftDb).toFixed(1));
+
+  const upperVsWetCutoff =
+    typeof crisp.coreUpperVsWetDb === 'number' && typeof wet.coreUpperVsWetDb === 'number'
+      ? Number((((crisp.coreUpperVsWetDb + wet.coreUpperVsWetDb) * 0.5) + shiftDb).toFixed(1))
+      : null;
+
+  let flutterMax = null;
+  if (
+    typeof crisp.wetFlutter === 'number' &&
+    typeof wet.wetFlutter === 'number' &&
+    wet.wetFlutter - crisp.wetFlutter >= 0.12
+  ) {
+    flutterMax = Number(clamp((crisp.wetFlutter + wet.wetFlutter) * 0.5, 0.36, 0.68).toFixed(2));
+  }
 
   const quality =
     centGap >= 900 && ratioGap >= 3.5
@@ -380,19 +490,116 @@ export function computeCustomCalibration(crispSample, wetSample) {
         ? 'good'
         : 'low';
 
+  const shiftNote = isParent ? ' (parent +child shift)' : '';
+  const message =
+    quality === 'great'
+      ? `Great separation! (+${ratioGap.toFixed(1)} dB, +${Math.round(centGap)} Hz)${shiftNote}`
+      : quality === 'good'
+        ? `Tuned to your mic (+${ratioGap.toFixed(1)} dB, +${Math.round(centGap)} Hz)${shiftNote}`
+        : 'Small difference heard — try moving a bit closer to the mic and recalibrating.';
+
   return {
     ok: true,
+    source: 'manual',
+    speaker: isParent ? 'parent' : 'child',
+    sampleCounts: { crisp: crisp.count, wet: wet.count },
     centroidCutoff,
     crispVsWetCutoff,
+    ...(upperVsWetCutoff !== null ? { upperVsWetCutoff } : {}),
+    ...(flutterMax !== null ? { flutterMax } : {}),
     centGap: Math.round(centGap),
     ratioGap: Number(ratioGap.toFixed(1)),
     quality,
-    message:
-      quality === 'great'
-        ? `Great separation! (+${ratioGap.toFixed(1)} dB, +${Math.round(centGap)} Hz)`
-        : quality === 'good'
-          ? `Tuned to your mic (+${ratioGap.toFixed(1)} dB, +${Math.round(centGap)} Hz)`
-          : 'Small difference heard — try moving a bit closer to the mic and recalibrating.',
+    message,
+  };
+}
+
+/**
+ * Computes a personalized child-voice calibration from parent-tagged real practice attempts
+ * (rolling history of crisp & wet fingerprints). Activates once >= MIN_LEARNED_SAMPLES of each exist.
+ */
+export function computeLearnedCalibration(liveProfile, { minSamples = MIN_LEARNED_SAMPLES } = {}) {
+  const crispList = Array.isArray(liveProfile?.crisp) ? liveProfile.crisp : [];
+  const wetList = Array.isArray(liveProfile?.wet) ? liveProfile.wet : [];
+  const crispCount = crispList.length;
+  const wetCount = wetList.length;
+
+  if (crispCount < minSamples || wetCount < minSamples) {
+    return {
+      ok: false,
+      ready: false,
+      sampleCounts: { crisp: crispCount, wet: wetCount },
+      minSamples,
+      reason: `Need at least ${minSamples} crisp and ${minSamples} wet real examples.`,
+    };
+  }
+
+  const crisp = summarizeSampleGroup(crispList);
+  const wet = summarizeSampleGroup(wetList);
+  if (!crisp || !wet) {
+    return {
+      ok: false,
+      ready: false,
+      sampleCounts: { crisp: crispCount, wet: wetCount },
+      minSamples,
+      reason: 'Insufficient valid voice samples.',
+    };
+  }
+
+  const centGap = crisp.coreCentroidHz - wet.coreCentroidHz;
+  const ratioGap = crisp.coreCrispVsWetDb - wet.coreCrispVsWetDb;
+
+  // Guard against inverted or noisy tags (don't apply a broken boundary)
+  if (centGap < 150 && ratioGap < 0.8) {
+    return {
+      ok: false,
+      ready: true,
+      inverted: true,
+      sampleCounts: { crisp: crisp.count, wet: wet.count },
+      centGap: Math.round(centGap),
+      ratioGap: Number(ratioGap.toFixed(1)),
+      message: 'Tagged crisp and wet examples are too close together yet — keep tagging clear contrast examples or clear samples.',
+    };
+  }
+
+  // Slight 52/48 lean toward crisp when gap is healthy so genuine effortful shaping is rewarded cleanly
+  const centroidCutoff = Math.min(6800, Math.max(2600, Math.round(wet.coreCentroidHz + centGap * 0.52)));
+  const crispVsWetCutoff = Number((wet.coreCrispVsWetDb + ratioGap * 0.52).toFixed(1));
+  const upperVsWetCutoff =
+    typeof crisp.coreUpperVsWetDb === 'number' && typeof wet.coreUpperVsWetDb === 'number'
+      ? Number((wet.coreUpperVsWetDb + (crisp.coreUpperVsWetDb - wet.coreUpperVsWetDb) * 0.52).toFixed(1))
+      : null;
+
+  let flutterMax = null;
+  if (
+    typeof crisp.wetFlutter === 'number' &&
+    typeof wet.wetFlutter === 'number' &&
+    wet.wetFlutter - crisp.wetFlutter >= 0.1
+  ) {
+    flutterMax = Number(clamp((crisp.wetFlutter + wet.wetFlutter) * 0.5, 0.36, 0.68).toFixed(2));
+  }
+
+  const quality =
+    centGap >= 750 && ratioGap >= 2.8
+      ? 'great'
+      : centGap >= 350 || ratioGap >= 1.5
+        ? 'good'
+        : 'low';
+
+  return {
+    ok: true,
+    ready: true,
+    source: 'learned',
+    speaker: 'child',
+    sampleCounts: { crisp: crisp.count, wet: wet.count },
+    centroidCutoff,
+    crispVsWetCutoff,
+    ...(upperVsWetCutoff !== null ? { upperVsWetCutoff } : {}),
+    ...(flutterMax !== null ? { flutterMax } : {}),
+    centGap: Math.round(centGap),
+    ratioGap: Number(ratioGap.toFixed(1)),
+    quality,
+    message: `Learned from your child's voice (${crisp.count} crisp · ${wet.count} wet)`,
   };
 }
 
