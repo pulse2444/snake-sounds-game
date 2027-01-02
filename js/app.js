@@ -12,11 +12,13 @@ import {
   CHARACTERS,
   ACCESSORY_SLOTS,
   ACCESSORIES,
+  COSTUME_SETS,
   getCharacterById,
   getAccessoryById,
   getAllUnlockableItems,
   getNewlyUnlockedItems,
   getNextUnlock,
+  getCostumeSetProgress,
   migrateEquippedFromLegacy,
   renderCharacterSVG,
 } from './characters.js';
@@ -130,7 +132,7 @@ function renderActiveSVG(mood = 'happy', overrides = {}) {
 let currentView = 'home'; // 'home' | 'practice' | 'wand'
 let activeDeckId = 'initial';
 let activeStudioTab = 'hat'; // 'hat' | 'eyewear' | 'outfit' | 'flair'
-let activeStudioFilter = 'all'; // 'all' | 'unlocked' | 'locked'
+let activeStudioFilter = 'all'; // 'all' | 'unlocked' | 'locked' | 'sets'
 let roundWords = [];      // array of word objects
 let roundCoins = [];      // array of earned counts matching roundWords
 let wordIndex = 0;
@@ -1255,7 +1257,7 @@ function renderDressUpStudio() {
   tabsEl.innerHTML = ACCESSORY_SLOTS.map((slot) => {
     const list = (ACCESSORIES[slot.id] || []).filter((item) => item.id !== 'none');
     const unlockedInSlot = list.filter((item) => appState.totalCoins >= item.cost).length;
-    const active = slot.id === activeStudioTab;
+    const active = slot.id === activeStudioTab && activeStudioFilter !== 'sets';
     return `
       <button type="button" class="studio-tab ${active ? 'active' : ''}" data-slot-tab="${slot.id}"
         role="tab" aria-selected="${active}">
@@ -1267,19 +1269,125 @@ function renderDressUpStudio() {
   tabsEl.querySelectorAll('.studio-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeStudioTab = btn.dataset.slotTab;
+      if (activeStudioFilter === 'sets') {
+        activeStudioFilter = 'all';
+      }
       soundFX.playButton();
       renderDressUpStudio();
     });
   });
 
-  // Filter Row (All / Unlocked / Locked)
+  // Filter Row (All / Unlocked / Locked / Sets)
   const filtersEl = $('studio-filters');
   if (filtersEl) {
     filtersEl.querySelectorAll('.studio-filter-btn').forEach((btn) => {
       const isAct = btn.dataset.filter === activeStudioFilter;
       btn.classList.toggle('active', isAct);
       btn.setAttribute('aria-pressed', String(isAct));
+      if (btn.dataset.filter === 'sets') {
+        btn.textContent = `Sets (${COSTUME_SETS.length})`;
+      }
     });
+  }
+
+  const filterCountEl = $('studio-filter-count');
+  const gridEl = $('hats-grid');
+  gridEl.classList.toggle('sets-grid', activeStudioFilter === 'sets');
+
+  // Matching Armor & Costume Sets View
+  if (activeStudioFilter === 'sets') {
+    const setEntries = COSTUME_SETS.map((set) => ({
+      set,
+      progress: getCostumeSetProgress(set, appState.totalCoins),
+    }));
+    const completedSets = setEntries.filter((entry) => entry.progress.complete).length;
+    if (filterCountEl) {
+      filterCountEl.textContent = `${completedSets}/${COSTUME_SETS.length} full sets`;
+    }
+
+    gridEl.innerHTML = setEntries.map(({ set, progress }) => {
+      const locked = progress.unlockedCount === 0;
+      const unlockedIds = new Set(progress.unlockedItems.map((item) => item.id));
+      const isEquipped = !locked && SLOT_IDS.every((slot) => {
+        const expected = unlockedIds.has(set.items[slot]) ? set.items[slot] : 'none';
+        return appState.equipped[slot] === expected;
+      });
+      const isLegendary = set.badge.toLowerCase().includes('legendary');
+      const statusText = progress.complete
+        ? (isEquipped ? 'Full Set Equipped!' : 'Full Set Ready!')
+        : locked
+          ? `First piece at ${progress.nextLockedItem?.cost ?? 0} coins`
+          : `Next piece: ${progress.nextLockedItem?.cost ?? 0} coins`;
+      const actionHint = progress.complete
+        ? (isEquipped ? 'Wearing 4/4' : 'Tap to equip 4/4')
+        : locked
+          ? 'Keep earning coins!'
+          : (isEquipped ? `Wearing ${progress.unlockedCount}/4` : `Tap to equip ${progress.unlockedCount}/4`);
+
+      return `
+        <button type="button"
+          class="set-card set-theme-${set.theme} ${isLegendary ? 'set-legendary' : ''} ${locked ? 'locked' : ''} ${isEquipped ? 'equipped' : ''}"
+          data-set-id="${set.id}" ${locked ? 'disabled' : ''}>
+          ${locked && progress.nextLockedItem ? `<span class="lock-pill">🔒 ${progress.nextLockedItem.cost}</span>` : ''}
+          <div class="set-preview">
+            ${renderActiveSVG('happy', {
+              hat: set.items.hat,
+              eyewear: set.items.eyewear,
+              outfit: set.items.outfit,
+              flair: set.items.flair,
+            })}
+          </div>
+          <div class="set-body">
+            <div class="set-head-row">
+              <span class="set-badge set-badge-${isLegendary ? 'legendary' : set.theme}">${set.badge}</span>
+              <span class="set-progress-pill ${progress.complete ? 'complete' : ''}">${progress.unlockedCount}/${progress.totalCount} pieces unlocked</span>
+            </div>
+            <span class="set-name">${set.name}</span>
+            <span class="set-desc">${set.desc}</span>
+            <div class="set-foot-row">
+              <span class="set-status ${progress.complete ? 'ready' : ''}">${statusText}</span>
+              <span class="set-action-hint">${actionHint}</span>
+            </div>
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    gridEl.querySelectorAll('.set-card:not(.locked)').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const set = COSTUME_SETS.find((s) => s.id === btn.dataset.setId);
+        if (!set) return;
+        const progress = getCostumeSetProgress(set, appState.totalCoins);
+        if (progress.unlockedCount === 0) return;
+
+        const unlockedIds = new Set(progress.unlockedItems.map((item) => item.id));
+        const nextEquipped = { ...DEFAULT_EQUIPPED };
+        for (const slot of SLOT_IDS) {
+          const pieceId = set.items[slot];
+          nextEquipped[slot] = unlockedIds.has(pieceId) ? pieceId : 'none';
+        }
+        appState.equipped = nextEquipped;
+        saveState();
+
+        if (progress.complete && soundFX.playUnlock) {
+          soundFX.playUnlock();
+        } else {
+          soundFX.playButton();
+        }
+
+        refreshAllCharacterSlots();
+        updateHomeHeroCopy();
+        renderBuddyPickerStrip();
+        renderDressUpStudio();
+
+        if (progress.complete) {
+          showToast(`Equipped ${set.name} (4/4)!`);
+        } else {
+          showToast(`Equipped ${progress.unlockedCount}/4 ${set.name} pieces — unlock the rest with coins!`);
+        }
+      });
+    });
+    return;
   }
 
   // Tile grid: preview each item directly on the active buddy with the other 3 slots preserved
@@ -1298,7 +1406,6 @@ function renderDressUpStudio() {
     itemsToRender = allItems;
   }
 
-  const filterCountEl = $('studio-filter-count');
   if (filterCountEl) {
     if (activeStudioFilter === 'unlocked') {
       filterCountEl.textContent = `${unlockedReal.length} unlocked`;
@@ -1309,7 +1416,6 @@ function renderDressUpStudio() {
     }
   }
 
-  const gridEl = $('hats-grid');
   if (itemsToRender.length === 0) {
     const emptyMsg = activeStudioFilter === 'unlocked'
       ? 'No unlocked treasures here yet — practice words to earn shiny coins!'

@@ -13,6 +13,9 @@ import {
   ACCESSORY_SLOTS,
   ACCESSORIES,
   HATS,
+  HIDES_DRAGON_WINGS,
+  COSTUME_SETS,
+  getCostumeSetProgress,
   getCharacterById,
   getAccessoryById,
   getAllUnlockableItems,
@@ -22,7 +25,10 @@ import {
   renderCharacterSVG,
 } from '../js/characters.js';
 import { renderSammySVG } from '../js/sammy.js';
-import { HIDES_DRAGON_WINGS } from '../js/accessories/outfits.js';
+import { HAT_ITEMS } from '../js/accessories/hats.js';
+import { EYEWEAR_ITEMS } from '../js/accessories/eyewear.js';
+import { OUTFIT_ITEMS } from '../js/accessories/outfits.js';
+import { FLAIR_ITEMS } from '../js/accessories/flair.js';
 import {
   DECKS,
   WORDS,
@@ -121,10 +127,14 @@ test('character catalog & accessory matrix invariants', () => {
 
   assert.equal(ACCESSORY_SLOTS.length, 4);
   assert.deepEqual(ACCESSORY_SLOTS.map((s) => s.id), ['hat', 'eyewear', 'outfit', 'flair']);
-  assert.equal(ACCESSORIES.hat.length, 29);
-  assert.equal(ACCESSORIES.eyewear.length, 21);
-  assert.equal(ACCESSORIES.outfit.length, 29);
-  assert.equal(ACCESSORIES.flair.length, 25);
+  assert.equal(ACCESSORIES.hat.length, 44);
+  assert.equal(ACCESSORIES.eyewear.length, 36);
+  assert.equal(ACCESSORIES.outfit.length, 44);
+  assert.equal(ACCESSORIES.flair.length, 40);
+  assert.equal(ACCESSORIES.hat.filter((i) => i.id !== 'none').length, 43);
+  assert.equal(ACCESSORIES.eyewear.filter((i) => i.id !== 'none').length, 35);
+  assert.equal(ACCESSORIES.outfit.filter((i) => i.id !== 'none').length, 43);
+  assert.equal(ACCESSORIES.flair.filter((i) => i.id !== 'none').length, 39);
   assert.strictEqual(HATS, ACCESSORIES.hat);
   assert.equal(getAccessoryById('hat', 'missing').id, 'none');
   assert.equal(getAccessoryById('eyewear', 'missing').id, 'none');
@@ -132,17 +142,38 @@ test('character catalog & accessory matrix invariants', () => {
   assert.equal(getAccessoryById('flair', 'missing').id, 'none');
 
   const unlockables = getAllUnlockableItems();
-  assert.equal(unlockables.length, 100);
-  const expectedCosts = Array.from({ length: 100 }, (_, i) => (i + 1) * 5);
-  assert.deepEqual(
-    unlockables.map((item) => item.cost),
-    expectedCosts,
-    'unlockables must have exact unique costs [5, 10, 15, ..., 500]',
-  );
-  assert.equal(new Set(unlockables.map((i) => `${i.slot}:${i.id}`)).size, 100);
+  assert.equal(unlockables.length, 160);
+  assert.equal(new Set(unlockables.map((i) => `${i.slot}:${i.id}`)).size, 160);
+
+  // Strictly unique, strictly ascending positive coin costs (min 5, max 800, 0 duplicates)
+  const costs = unlockables.map((item) => item.cost);
+  assert.equal(costs[0], 5, 'minimum unlock cost must be 5');
+  assert.equal(costs[costs.length - 1], 800, 'maximum unlock cost must be 800');
+  assert.equal(new Set(costs).size, 160, 'all 160 unlockable costs must be strictly unique');
+  for (let i = 0; i < costs.length; i++) {
+    assert.ok(Number.isInteger(costs[i]) && costs[i] > 0, `Cost must be positive integer at index ${i}: ${costs[i]}`);
+    if (i > 0) {
+      assert.ok(costs[i] > costs[i - 1], `Costs must be strictly ascending: ${costs[i - 1]} -> ${costs[i]}`);
+    }
+  }
+
+  // All 100 original Pack 1 item IDs are still present at their original costs (5..500 by 5)
+  const originalPack1 = [
+    ...HAT_ITEMS,
+    ...EYEWEAR_ITEMS,
+    ...OUTFIT_ITEMS,
+    ...FLAIR_ITEMS,
+  ].filter((item) => item.id !== 'none');
+  assert.equal(originalPack1.length, 100);
+  const bySlotAndId = new Map(unlockables.map((item) => [`${item.slot}:${item.id}`, item]));
+  for (const orig of originalPack1) {
+    const found = bySlotAndId.get(`${orig.slot}:${orig.id}`);
+    assert.ok(found, `Original Pack 1 item missing: ${orig.slot}:${orig.id}`);
+    assert.equal(found.cost, orig.cost, `Original Pack 1 cost changed for ${orig.slot}:${orig.id}`);
+  }
 });
 
-test('all 6 characters × 5 moods × all 100 unlockables (+ none defaults) render valid unique SVG', () => {
+test('all 6 characters × 5 moods × all 160 unlockables (+ none defaults) render valid unique SVG', () => {
   const moods = ['happy', 'listen', 'cheer', 'celebrate', 'nudge'];
   const unlockables = getAllUnlockableItems();
   const seenGradIds = new Set();
@@ -189,7 +220,7 @@ test('all 6 characters × 5 moods × all 100 unlockables (+ none defaults) rende
       }
     }
   }
-  assert.equal(renderCount, 3030);
+  assert.equal(renderCount, 4830);
 
   // Verify legacy wrapper routes sunglasses and cape cleanly
   const wrapped = renderSammySVG({ hat: 'sunglasses', mood: 'cheer' });
@@ -198,8 +229,74 @@ test('all 6 characters × 5 moods × all 100 unlockables (+ none defaults) rende
   assert.ok(wrappedCape.includes('viewBox="0 0 200 220"') && !wrappedCape.includes('NaN') && !wrappedCape.includes('undefined'));
 });
 
-test('HIDES_DRAGON_WINGS hides Sparky default tiny wings across all 5 wing outfits', () => {
-  const expectedWings = ['wings', 'butterflyWings', 'dragonWings', 'angelWings', 'beeWings'];
+test('COSTUME_SETS has 10 valid sets rendering cleanly on all 6 buddies + getCostumeSetProgress', () => {
+  assert.equal(COSTUME_SETS.length, 10);
+  assert.equal(new Set(COSTUME_SETS.map((s) => s.id)).size, 10);
+
+  const seenIds = new Set();
+  for (const set of COSTUME_SETS) {
+    assert.ok(set.id && set.name && set.theme && set.badge && set.desc, `Missing metadata on set ${set.id}`);
+    for (const slot of ['hat', 'eyewear', 'outfit', 'flair']) {
+      const pieceId = set.items?.[slot];
+      assert.ok(pieceId && pieceId !== 'none', `Set ${set.id} missing valid ${slot}`);
+      const item = ACCESSORIES[slot].find((a) => a.id === pieceId);
+      assert.ok(item, `Set ${set.id} references unknown ${slot}: ${pieceId}`);
+    }
+
+    // Progress at 0 coins: 0/4 unlocked, not complete, nextLockedItem is cheapest piece
+    const p0 = getCostumeSetProgress(set, 0);
+    assert.equal(p0.unlockedCount, 0);
+    assert.equal(p0.totalCount, 4);
+    assert.equal(p0.unlockedItems.length, 0);
+    assert.equal(p0.complete, false);
+    assert.ok(p0.nextLockedItem && p0.nextLockedItem.cost > 0);
+
+    // Partial progress: exact cost of cheapest piece unlocks 1/4 (or more if same, but costs are unique -> exact 1)
+    const pPartial = getCostumeSetProgress(set, p0.nextLockedItem.cost);
+    assert.equal(pPartial.unlockedCount, 1);
+    assert.equal(pPartial.totalCount, 4);
+    assert.equal(pPartial.unlockedItems.length, 1);
+    assert.equal(pPartial.unlockedItems[0].id, p0.nextLockedItem.id);
+    assert.equal(pPartial.complete, false);
+    assert.ok(pPartial.nextLockedItem && pPartial.nextLockedItem.cost > p0.nextLockedItem.cost);
+
+    // Progress at 800 coins: 4/4 unlocked, complete, no nextLockedItem
+    const pFull = getCostumeSetProgress(set, 800);
+    assert.equal(pFull.unlockedCount, 4);
+    assert.equal(pFull.totalCount, 4);
+    assert.equal(pFull.unlockedItems.length, 4);
+    assert.equal(pFull.complete, true);
+    assert.equal(pFull.nextLockedItem, null);
+
+    // Render full 4-piece set on every character
+    for (const char of CHARACTERS) {
+      const svg = renderCharacterSVG({
+        character: char.id,
+        mood: 'happy',
+        ...set.items,
+      }).trim();
+      assert.match(svg, /^<svg\b[^>]*viewBox="0 0 200 220"/, `Set ${set.id} invalid SVG on ${char.id}`);
+      assert.ok(svg.includes('</svg>') && svg.includes('sammy-head') && svg.includes('sammy-sparkles'));
+      assert.ok(!svg.includes('undefined') && !svg.includes('NaN'), `Set ${set.id} emitted undefined/NaN on ${char.id}`);
+
+      const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+      const localIds = new Set(ids);
+      assert.equal(ids.length, localIds.size, `Duplicate SVG id in set ${set.id} on ${char.id}`);
+      for (const id of ids) {
+        assert.ok(!seenIds.has(id), `Cross-render SVG id collision "${id}" in set ${set.id} on ${char.id}`);
+        seenIds.add(id);
+      }
+      for (const m of svg.matchAll(/url\(#([^)]+)\)/g)) {
+        assert.ok(localIds.has(m[1]), `Unresolved url(#${m[1]}) in set ${set.id} on ${char.id}`);
+      }
+    }
+  }
+});
+
+test('HIDES_DRAGON_WINGS hides Sparky default tiny wings across all 6 wing outfits (incl. mechaWings)', () => {
+  const expectedWings = ['wings', 'butterflyWings', 'dragonWings', 'angelWings', 'beeWings', 'mechaWings'];
+  assert.equal(HIDES_DRAGON_WINGS.size, 6);
+  assert.ok(HIDES_DRAGON_WINGS.has('mechaWings'));
   assert.deepEqual([...HIDES_DRAGON_WINGS].sort(), [...expectedWings].sort());
 
   // Sparky's tiny default wings use this distinctive wing silhouette path
@@ -207,7 +304,7 @@ test('HIDES_DRAGON_WINGS hides Sparky default tiny wings across all 5 wing outfi
   const defaultSparky = renderCharacterSVG({ character: 'sparky', outfit: 'none' });
   assert.ok(defaultSparky.includes(defaultWingMarker), 'Sparky should show default tiny wings when outfit is none');
 
-  for (const nonWing of ['bowtie', 'cape', 'royalRobe']) {
+  for (const nonWing of ['bowtie', 'cape', 'royalRobe', 'wyvernArmor']) {
     const svg = renderCharacterSVG({ character: 'sparky', outfit: nonWing });
     assert.ok(svg.includes(defaultWingMarker), `Sparky should keep default tiny wings with ${nonWing}`);
   }
@@ -248,13 +345,20 @@ test('migrateEquippedFromLegacy handles v1 legacy, v2 3-slot, and v3 4-slot save
     }),
     { selectedCharacter: 'sparky', equipped: { hat: 'wizard', eyewear: 'starShades', outfit: 'jetpack', flair: 'none' } },
   );
-  // v3 4-slot save
+  // v3 4-slot save (Pack 1 + Pack 2 IDs)
   assert.deepEqual(
     migrateEquippedFromLegacy({
       selectedCharacter: 'socks',
       equipped: { hat: 'solarCrown', eyewear: 'diamondShades', outfit: 'galaxyCape', flair: 'discoLights' },
     }),
     { selectedCharacter: 'socks', equipped: { hat: 'solarCrown', eyewear: 'diamondShades', outfit: 'galaxyCape', flair: 'discoLights' } },
+  );
+  assert.deepEqual(
+    migrateEquippedFromLegacy({
+      selectedCharacter: 'sunny',
+      equipped: { hat: 'wyvernHelm', eyewear: 'wyvernVisor', outfit: 'wyvernArmor', flair: 'kinsectFire' },
+    }),
+    { selectedCharacter: 'sunny', equipped: { hat: 'wyvernHelm', eyewear: 'wyvernVisor', outfit: 'wyvernArmor', flair: 'kinsectFire' } },
   );
   // unknown buddy & unknown item IDs
   assert.deepEqual(
@@ -273,17 +377,20 @@ test('unlock progression helpers and formatCharacterText', () => {
   const first = getNextUnlock(0);
   assert.ok(first && first.item.id === 'baseballCap' && first.item.cost === 5 && first.remaining === 5 && first.progressPct === 0);
 
-  const mid = getNextUnlock(12);
-  assert.ok(mid && mid.item.cost === 15 && mid.remaining === 3 && mid.progressPct >= 0 && mid.progressPct <= 100);
+  const mid = getNextUnlock(11);
+  assert.ok(mid && mid.item.id === 'frogHat' && mid.item.cost === 12 && mid.remaining === 1 && mid.progressPct >= 0 && mid.progressPct <= 100);
 
-  const nearEnd = getNextUnlock(497);
-  assert.ok(nearEnd && nearEnd.item.id === 'galaxyCape' && nearEnd.item.cost === 500 && nearEnd.remaining === 3);
+  const nearEnd = getNextUnlock(790);
+  assert.ok(nearEnd && nearEnd.item.id === 'iceSprite' && nearEnd.item.cost === 800 && nearEnd.remaining === 10);
 
-  assert.equal(getNextUnlock(500), null);
+  assert.equal(getNextUnlock(800), null);
   assert.equal(getNextUnlock(999), null);
 
   const unlocked = getNewlyUnlockedItems(0, 30);
-  assert.deepEqual(unlocked.map((i) => i.id), ['baseballCap', 'bowtie', 'party', 'scarf', 'propeller', 'sunglasses']);
+  assert.deepEqual(unlocked.map((i) => i.id), [
+    'baseballCap', 'bowtie', 'frogHat', 'poogiePig', 'party', 'kittyGlasses',
+    'scarf', 'palicoHelm', 'propeller', 'palicoBell', 'sunglasses',
+  ]);
   assert.deepEqual(getNewlyUnlockedItems(30, 30), []);
 
   assert.ok(PRAISE_PHRASES.some((p) => p.includes('{name}')));
@@ -486,9 +593,13 @@ test('live server.mjs serves HTTP assets, /api/lan-info, and valid HTTPS X.509 c
       '/js/characters.js',
       '/js/app.js',
       '/js/accessories/hats.js',
+      '/js/accessories/hats-pack2.js',
       '/js/accessories/eyewear.js',
+      '/js/accessories/eyewear-pack2.js',
       '/js/accessories/outfits.js',
+      '/js/accessories/outfits-pack2.js',
       '/js/accessories/flair.js',
+      '/js/accessories/flair-pack2.js',
       '/assets/cards/sun.png',
     ]) {
       const res = await httpGet(`http://127.0.0.1:${HTTP_PORT}${reqPath}`);

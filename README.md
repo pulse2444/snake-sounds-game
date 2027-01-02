@@ -1,6 +1,6 @@
 # Sammy's Snake Sounds
 
-An offline-friendly, microphone-powered `/s/` ("snake sound") speech-therapy game built for a 5-year-old, featuring all 27 cleaned card illustrations (initial, medial, and final `/s/`), **6 switchable animal & robot buddies**, a **4-slot Dress-Up Studio** (100 unlockable treasures), a 5-colored-coins practice loop, and a physics-driven **Magnetic Wand** treasure-chest reward minigame.
+An offline-friendly, microphone-powered `/s/` ("snake sound") speech-therapy game built for a 5-year-old, featuring all 27 cleaned card illustrations (initial, medial, and final `/s/`), **6 switchable animal & robot buddies**, a **4-slot Dress-Up Studio** (**160 unlockable treasures** + **10 Matching Armor & Costume Sets**), a 5-colored-coins practice loop, and a physics-driven **Magnetic Wand** treasure-chest reward minigame.
 
 No `npm install`, Python, or ImageMagick is needed to run the app — all 27 cleaned PNGs are already committed in `assets/cards/`. You only need **Node.js**.
 
@@ -39,13 +39,26 @@ All 6 buddies are unlocked from the very start and react to your `/s/` sounds wi
 - **Splash** (Shark) — ocean blue with white belly & smiling teeth
 - **Scoot** (Robot) — mint/silver with bouncing antenna & glowing visor
 
-Coins earned from practice unlock **100 treasures** (**5 to 500 coins**, every 5 coins) across **4 mix-and-match slots**:
-- **Hats** (28 unlockables): Sporty Cap, Party Hat, Propeller Cap, Royal Crown, Pirate Hat, Cozy Pom Beanie, Master Chef Hat, Bunny Ears, Space Helmet, Cowboy Hat, Flower Crown, Wizard Hat, Firefighter Helmet, Safari Explorer Hat, Dragon Knight Helm, Unicorn Horn, Viking Helmet, Officer Cap, Magician Top Hat, Fiesta Sombrero, Smart Grad Cap, DJ Headphones, Starlight Tiara, Buzzy Bee Boppers, Ninja Headband, Dino Spike Cap, Martian Boopers, Solar Star Crown
-- **Glasses & Masks** (20 unlockables): Cool Shades, Star Shades, Super Mask, Heart Shades, Explorer Goggles, Smart Glasses, Laser Visor, Pixel Shades, 3D Movie Glasses, Butterfly Mask, Pilot Aviators, Fancy Monocle, Snow Goggles, Groovy Cat-Eye, Gear Goggles, Dreamy Sleep Mask, Silly Clown Glasses, Shadow Mask, Flame Shades, Diamond Shades
-- **Outfits & Gear** (28 unlockables): Polka Bowtie, Rainbow Scarf, Adventure Bandana, Gold Star Medal, Super Hero Cape, Rainbow Wings, Adventure Backpack, Rocket Jetpack, Island Flower Lei, Star Hero Vest, Royal King Robe, Rock Star Guitar, Monarch Wings, Sheriff Star Vest, Turbo Skateboard, Emerald Dragon Wings, Cozy Hoodie, Cloud Angel Wings, Pirate Treasure Sash, Starlight Wizard Cloak, Rescue Suspenders, Rainbow Bead Necklace, Rainbow Power Cape, Dragon Knight Shield, Space Life-Pack, Fancy Tuxedo, Buzzy Bee Wings, Cosmic Galaxy Cape
-- **Magic & Pets** (24 unlockables): Floating Balloon, Golden Sparkles, Buzzy Bee Pal, Baby Duckling, Sunny Rainbow Arc, Dancing Notes, Pink Heart Cloud, Twin Butterflies, Saturn Planet, Magic Bubbles, Firefly Glow, Winter Snowflakes, Lucky Clover, Pocket Rocket, Baby Chick Pal, Zap Aura, Hatching Dino Egg, Sunbeam Halo, Mini Parrot Pal, Shooting Star, Star Magic Wand, Champion Trophy, Moon & Stars, Party Disco Ball
+Coins earned from practice unlock **160 treasures** (**5 to 800 coins**, every item with its own unique coin milestone) across **4 mix-and-match slots** — including **60 Monster Hunter–inspired armor/weapon pieces & adorable cute favorites**:
+- **Hats** (43 unlockables): 28 classic hats (Sporty Cap through Solar Star Crown) + 15 Pack 2 Monster Hunter & Cute helms (Palico Acorn Helm, Corgi Ear Beanie, Wyvern Flame Helm, Axolotl Plush Hood, Bone Skull Helm, Thunder Wolf Helm, Cyber Samurai Kabuto, Sea Leviathan Helm, Mecha Kaiju Helm, Frost Elder Crown, and more)
+- **Glasses & Masks** (35 unlockables): 20 classic shades & masks (Cool Shades through Diamond Shades) + 15 Pack 2 Hunter visors, goggles, face paint & kawaii masks (Palico Bell, Rainbow Heart Glasses, Wyvern Visor, Kawaii Blush, Hunter War Paint, Thunder Goggles, Oni Half-Mask, Abyss Goggles, Mecha HUD Visor, Frost Elder Visor, and more)
+- **Outfits & Gear** (43 unlockables): 28 classic outfits & wings (Polka Bowtie through Cosmic Galaxy Cape) + 15 Pack 2 Monster Hunter armor/back-weapon sets & cozy outfits (Froggy Raincoat, Palico Paw-Hammer, Jumbo Pastel Bow, Wyvern Greatsword, Boba Tea Backpack, Plush Dino Pack, Bone Hunting Horn, Cheesy Pizza Cape, Thunder Dual Blades, Gold Chest Backpack, Cyber Katana Armor, Coral Glaive Armor, Sun Paladin Plate, Mecha Plasma Wings, Frost Elder Armor)
+- **Magic & Pets** (39 unlockables): 24 classic magic effects & pets (Floating Balloon through Party Disco Ball) + 15 Pack 2 Hunter sidekicks & adorable companions (Pajama Piggy Pal, Palico Helper Pal, Cloud Puppy Pal, Fire Kinsect Pal, Baby Axolotl Pal, Sprinkle Donut, Emerald Scoutflies, Campfire Drumstick, Electric Fulgurbugs, Friendly Mini UFO, Sakura Petals, Baby Octopus Pal, Pocket Wyvern Pal, Helper Mecha Drone, Frost Snow Owl)
 
-Use the **Dress-Up Studio** to preview items directly on your active buddy, filter by **All / Unlocked / Locked**, track your overall **X / 100 Treasures** progress pill and next unlock bar, hit **Surprise Mix!**, or **Take Off All**. Multi-item unlocks in a single Magnetic Wand round celebrate every new treasure together. Previous v1 (`equippedHat`) and v2 (3-slot) saves migrate automatically to v3 (4-slot).
+### 10 Matching Armor & Costume Sets
+Tap **`Sets (10)`** in the Dress-Up Studio to preview your active buddy wearing complete 4-piece matching sets and equip all unlocked pieces of a set in a single tap:
+1. **Palico Meowster** (`Hunter Set`) — Palico Acorn Helm + Palico Bell + Palico Paw-Hammer + Palico Helper Pal
+2. **Cozy Froggy & Pup** (`Cute Set`) — Corgi Beanie + Rainbow Heart Glasses + Froggy Raincoat + Cloud Puppy Pal
+3. **Flame Wyvern Hunter** (`Hunter Set`) — Wyvern Helm + Wyvern Visor + Wyvern Greatsword + Fire Kinsect Pal
+4. **Kawaii Axolotl & Boba** (`Cute Set`) — Axolotl Hood + Kawaii Blush + Boba Tea Backpack + Baby Axolotl Pal
+5. **Bone Fossil Hunter** (`Hunter Set`) — Bone Skull Helm + War Paint + Bone Hunting Horn + Emerald Scoutflies
+6. **Thunder Wolf Hunter** (`Hunter Set`) — Thunder Wolf Helm + Thunder Goggles + Thunder Dual Blades + Electric Fulgurbugs
+7. **Cyber Samurai** (`Cool Set`) — Samurai Kabuto + Oni Half-Mask + Cyber Katana Armor + Sakura Petals
+8. **Sea Leviathan Hunter** (`Hunter Set`) — Leviathan Helm + Abyss Goggles + Coral Glaive Armor + Baby Octopus Pal
+9. **Mecha Kaiju Bot** (`Cool Set`) — Mecha Helm + Mecha HUD + Mecha Plasma Wings + Helper Mecha Drone
+10. **Frost Elder Hunter** (`Legendary Set`) — Frost Dragon Helm + Frost Visor + Frost Elder Armor + Frost Snow Owl
+
+Use the **Dress-Up Studio** to preview items directly on your active buddy, filter by **All / Unlocked / Locked / Sets (10)**, track your overall **X / 160 Treasures** progress pill and next unlock bar, hit **Surprise Mix!**, or **Take Off All**. Multi-item unlocks in a single Magnetic Wand round celebrate every new treasure together. Previous v1 (`equippedHat`) and v2 (3-slot) saves migrate automatically to v3 (4-slot).
 
 ## Samsung Tablet & Phone Wi-Fi HTTPS Setup
 Browsers require a secure context (`HTTPS` or `localhost`) for microphone access. `server.mjs` automatically starts both:
@@ -91,12 +104,12 @@ git push
 - `index.html`, `styles.css` — UI shell, animations, and tablet/phone responsive layout
 - `manifest.json` — PWA manifest for Add-to-Home-Screen full-screen play
 - `js/app.js` — App state, mic event wiring, Wake Lock, persistence, Dress-Up Studio, and parent controls
-- `js/characters.js` — 6 buddies, 4-slot 100-item accessory catalog, v1/v2 → v3 save migration, and layered SVG renderer
+- `js/characters.js` — 6 buddies, 4-slot 160-item accessory catalog, 10 matching `COSTUME_SETS`, v1/v2 → v3 save migration, and layered SVG renderer
 - `js/accessories/` — Modular SVG accessory packs:
-  - `hats.js` — 28 unlockable hats (+ `none`)
-  - `eyewear.js` — 20 unlockable glasses & masks (+ `none`)
-  - `outfits.js` — 28 unlockable back/front outfits & gear (+ `none`, `HIDES_DRAGON_WINGS`)
-  - `flair.js` — 24 unlockable background magic effects & margin pets (+ `none`)
+  - `hats.js` + `hats-pack2.js` — 43 unlockable hats (+ `none`)
+  - `eyewear.js` + `eyewear-pack2.js` — 35 unlockable glasses & masks (+ `none`)
+  - `outfits.js` + `outfits-pack2.js` — 43 unlockable back/front outfits & gear (+ `none`, `HIDES_DRAGON_WINGS`)
+  - `flair.js` + `flair-pack2.js` — 39 unlockable background magic effects & margin pets (+ `none`)
 - `js/audio-engine.js` — Short-window Web Audio DSP, whole-word classifier, device picker, mic calibration, sound FX, and TTS
 - `js/words.js` — 27 word definitions, phonetic `/s/` highlights, cues, and buddy-aware praise
 - `js/sammy.js` — Backwards-compatible wrapper around `renderCharacterSVG`

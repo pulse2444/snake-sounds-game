@@ -1,14 +1,32 @@
-// Multi-character cast, 4-slot dress-up catalog (100 unlockables), unlock helpers, and SVG renderer
+// Multi-character cast, 4-slot dress-up catalog (160 unlockables + 10 matching sets), unlock helpers, and SVG renderer
 
 import { HAT_ITEMS, renderHatSVG } from './accessories/hats.js';
+import { HAT_ITEMS_PACK2, renderHatPack2SVG } from './accessories/hats-pack2.js';
 import { EYEWEAR_ITEMS, renderEyewearSVG } from './accessories/eyewear.js';
+import { EYEWEAR_ITEMS_PACK2, renderEyewearPack2SVG } from './accessories/eyewear-pack2.js';
 import {
   OUTFIT_ITEMS,
-  HIDES_DRAGON_WINGS,
+  HIDES_DRAGON_WINGS as HIDES_DRAGON_WINGS_PACK1,
   renderOutfitBackSVG,
   renderOutfitFrontSVG,
 } from './accessories/outfits.js';
+import {
+  OUTFIT_ITEMS_PACK2,
+  HIDES_DRAGON_WINGS_PACK2,
+  renderOutfitBackPack2SVG,
+  renderOutfitFrontPack2SVG,
+} from './accessories/outfits-pack2.js';
 import { FLAIR_ITEMS, renderFlairBackSVG, renderFlairFrontSVG } from './accessories/flair.js';
+import {
+  FLAIR_ITEMS_PACK2,
+  renderFlairBackPack2SVG,
+  renderFlairFrontPack2SVG,
+} from './accessories/flair-pack2.js';
+
+export const HIDES_DRAGON_WINGS = new Set([
+  ...HIDES_DRAGON_WINGS_PACK1,
+  ...HIDES_DRAGON_WINGS_PACK2,
+]);
 
 export const CHARACTERS = [
   {
@@ -176,14 +194,177 @@ export const ACCESSORY_SLOTS = [
   { id: 'flair', label: 'Magic & Pets' },
 ];
 
+function mergeSlotItems(pack1, pack2) {
+  const combined = [...pack1, ...pack2];
+  const noneItem = combined.find((item) => item.id === 'none');
+  const unlockables = combined
+    .filter((item) => item.id !== 'none')
+    .sort((a, b) => a.cost - b.cost);
+  return noneItem ? [noneItem, ...unlockables] : unlockables;
+}
+
 export const ACCESSORIES = {
-  hat: HAT_ITEMS,
-  eyewear: EYEWEAR_ITEMS,
-  outfit: OUTFIT_ITEMS,
-  flair: FLAIR_ITEMS,
+  hat: mergeSlotItems(HAT_ITEMS, HAT_ITEMS_PACK2),
+  eyewear: mergeSlotItems(EYEWEAR_ITEMS, EYEWEAR_ITEMS_PACK2),
+  outfit: mergeSlotItems(OUTFIT_ITEMS, OUTFIT_ITEMS_PACK2),
+  flair: mergeSlotItems(FLAIR_ITEMS, FLAIR_ITEMS_PACK2),
 };
 
 export const HATS = ACCESSORIES.hat;
+
+export const COSTUME_SETS = [
+  {
+    id: 'palico',
+    name: 'Palico Meowster',
+    theme: 'hunter',
+    badge: 'Hunter Set',
+    desc: 'Acorn armor, paw-hammer & loyal kitty helper!',
+    items: {
+      hat: 'palicoHelm',
+      eyewear: 'palicoBell',
+      outfit: 'palicoArmor',
+      flair: 'palicoBuddy',
+    },
+  },
+  {
+    id: 'corgiCloud',
+    name: 'Cozy Froggy & Pup',
+    theme: 'cute',
+    badge: 'Cute Set',
+    desc: 'Snuggly corgi beanie, froggy coat & cloud pup!',
+    items: {
+      hat: 'corgiBeanie',
+      eyewear: 'rainbowHeartGlasses',
+      outfit: 'frogRaincoat',
+      flair: 'floatingCorgi',
+    },
+  },
+  {
+    id: 'wyvernFlame',
+    name: 'Flame Wyvern Hunter',
+    theme: 'hunter',
+    badge: 'Hunter Set',
+    desc: 'Crimson wyvern helm, greatsword & fire kinsect!',
+    items: {
+      hat: 'wyvernHelm',
+      eyewear: 'wyvernVisor',
+      outfit: 'wyvernArmor',
+      flair: 'kinsectFire',
+    },
+  },
+  {
+    id: 'kawaiiAxolotl',
+    name: 'Kawaii Axolotl & Boba',
+    theme: 'cute',
+    badge: 'Cute Set',
+    desc: 'Smiling axolotl hood, boba pack & water pal!',
+    items: {
+      hat: 'axolotlHood',
+      eyewear: 'kawaiiBlush',
+      outfit: 'bobaBackpack',
+      flair: 'axolotlPal',
+    },
+  },
+  {
+    id: 'boneFossil',
+    name: 'Bone Fossil Hunter',
+    theme: 'hunter',
+    badge: 'Hunter Set',
+    desc: 'Fossil skull helm, hunting horn & emerald scoutflies!',
+    items: {
+      hat: 'boneSkullHelm',
+      eyewear: 'warPaint',
+      outfit: 'boneArmor',
+      flair: 'scoutflies',
+    },
+  },
+  {
+    id: 'thunderWolf',
+    name: 'Thunder Wolf Hunter',
+    theme: 'hunter',
+    badge: 'Hunter Set',
+    desc: 'Electric wolf helm, twin blades & crackling bugs!',
+    items: {
+      hat: 'thunderWolfHelm',
+      eyewear: 'thunderGoggles',
+      outfit: 'thunderWolfArmor',
+      flair: 'fulgurBugs',
+    },
+  },
+  {
+    id: 'cyberSamurai',
+    name: 'Cyber Samurai',
+    theme: 'cool',
+    badge: 'Cool Set',
+    desc: 'Golden kabuto, oni mask, neon katanas & sakura!',
+    items: {
+      hat: 'samuraiKabuto',
+      eyewear: 'oniHalfMask',
+      outfit: 'samuraiArmor',
+      flair: 'sakuraBlossoms',
+    },
+  },
+  {
+    id: 'abyssLeviathan',
+    name: 'Sea Leviathan Hunter',
+    theme: 'hunter',
+    badge: 'Hunter Set',
+    desc: 'Ocean sea-dragon helm, coral glaive & baby octopus!',
+    items: {
+      hat: 'leviathanHelm',
+      eyewear: 'abyssGoggles',
+      outfit: 'leviathanArmor',
+      flair: 'miniOctopus',
+    },
+  },
+  {
+    id: 'mechaKaiju',
+    name: 'Mecha Kaiju Bot',
+    theme: 'cool',
+    badge: 'Cool Set',
+    desc: 'Heroic mecha helm, HUD visor, plasma wings & drone!',
+    items: {
+      hat: 'mechaHelm',
+      eyewear: 'mechaHud',
+      outfit: 'mechaWings',
+      flair: 'miniDrone',
+    },
+  },
+  {
+    id: 'frostElder',
+    name: 'Frost Elder Hunter',
+    theme: 'hunter',
+    badge: 'Legendary Set',
+    desc: 'Ice dragon crown, crystal lance & frost snow owl!',
+    items: {
+      hat: 'frostDragonHelm',
+      eyewear: 'frostVisor',
+      outfit: 'frostDragonArmor',
+      flair: 'iceSprite',
+    },
+  },
+];
+
+export function getCostumeSetProgress(set, totalCoins) {
+  const coins = Math.max(0, Number(totalCoins) || 0);
+  const slots = ['hat', 'eyewear', 'outfit', 'flair'];
+  const pieces = slots
+    .map((slot) => ACCESSORIES[slot]?.find((item) => item.id === set?.items?.[slot]) || null)
+    .filter(Boolean);
+
+  const unlockedItems = pieces.filter((item) => item.cost <= coins);
+  const lockedItems = pieces
+    .filter((item) => item.cost > coins)
+    .sort((a, b) => a.cost - b.cost);
+
+  return {
+    unlockedCount: unlockedItems.length,
+    totalCount: slots.length,
+    unlockedItems,
+    nextLockedItem: lockedItems[0] || null,
+    complete: unlockedItems.length === slots.length,
+  };
+}
 
 export function getCharacterById(id) {
   return CHARACTERS.find((c) => c.id === id) || CHARACTERS[0];
@@ -281,31 +462,49 @@ export function renderCharacterSVG({
   const uid = `ch${++_charUid}`;
   const a = char.anchors;
 
-  const flairBack = renderFlairBackSVG(resolvedFlair, uid) || '';
+  const flairBack =
+    renderFlairBackSVG(resolvedFlair, uid) ||
+    renderFlairBackPack2SVG(resolvedFlair, uid) ||
+    '';
 
-  const backOutfitRaw = renderOutfitBackSVG(resolvedOutfit, uid);
+  const backOutfitRaw =
+    renderOutfitBackSVG(resolvedOutfit, uid) ||
+    renderOutfitBackPack2SVG(resolvedOutfit, uid) ||
+    '';
   const backOutfit = backOutfitRaw
     ? `<g transform="translate(${a.body.x}, ${a.body.y}) scale(${a.body.scale})">${backOutfitRaw}</g>`
     : '';
 
-  const frontOutfitRaw = renderOutfitFrontSVG(resolvedOutfit, uid);
+  const frontOutfitRaw =
+    renderOutfitFrontSVG(resolvedOutfit, uid) ||
+    renderOutfitFrontPack2SVG(resolvedOutfit, uid) ||
+    '';
   const frontOutfit = frontOutfitRaw
     ? `<g transform="translate(${a.neck.x}, ${a.neck.y}) scale(${a.neck.scale})">${frontOutfitRaw}</g>`
     : '';
 
-  const eyewearRaw = renderEyewearSVG(resolvedEyewear, uid);
+  const eyewearRaw =
+    renderEyewearSVG(resolvedEyewear, uid) ||
+    renderEyewearPack2SVG(resolvedEyewear, uid) ||
+    '';
   const eyewearMarkup = eyewearRaw
     ? `<g transform="translate(${a.eyes.x}, ${a.eyes.y}) scale(${a.eyes.scale})">${eyewearRaw}</g>`
     : '';
 
-  const hatRaw = renderHatSVG(resolvedHat, uid, a.helmet);
+  const hatRaw =
+    renderHatSVG(resolvedHat, uid, a.helmet) ||
+    renderHatPack2SVG(resolvedHat, uid) ||
+    '';
   const hatMarkup = !hatRaw
     ? ''
     : resolvedHat === 'astronaut'
       ? hatRaw
       : `<g transform="translate(${a.hat.x}, ${a.hat.y}) scale(${a.hat.scale})">${hatRaw}</g>`;
 
-  const flairFront = renderFlairFrontSVG(resolvedFlair, uid) || '';
+  const flairFront =
+    renderFlairFrontSVG(resolvedFlair, uid) ||
+    renderFlairFrontPack2SVG(resolvedFlair, uid) ||
+    '';
 
   const defs = getCharacterDefs(char.id, uid);
   const bodyMarkup = getCharacterBodyMarkup(char.id, uid, HIDES_DRAGON_WINGS.has(resolvedOutfit));
